@@ -592,3 +592,84 @@ test('Delivery pincode lookup reads DeliveryZone.pincode_prefixes accurately and
   assert.equal(isSafeMapsEmbedUrl('https://www.google.com/maps/embed?pb=123'), true);
   assert.equal(escapeRegex('(a+)+$'), '\\(a\\+\\)\\+\\$');
 });
+
+test('/api/health omits NODE_ENV and HttpOnly cookie auth + CSRF protection work end-to-end', async () => {
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.status, 'online');
+  assert.equal(healthJson.environment, undefined, '/api/health must not expose NODE_ENV');
+
+  const userA = mockUsers.get(userAId.toString());
+  const origCompare = userA.comparePassword;
+  const origOrderFind = Order.find;
+  const origOrderCount = Order.countDocuments;
+  userA.comparePassword = async (pw) => pw === 'CookiePass@123';
+  Order.find = () => ({
+    sort: () => ({
+      skip: () => ({
+        limit: async () => []
+      })
+    })
+  });
+  Order.countDocuments = async () => 0;
+
+  try {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'a@enterprise.test', password: 'CookiePass@123' })
+    });
+    assert.equal(loginRes.status, 200);
+    const setCookieHeader = loginRes.headers.get('set-cookie') || '';
+    assert.ok(setCookieHeader.includes('technova_auth='), 'Login must issue technova_auth cookie');
+    assert.ok(/HttpOnly/i.test(setCookieHeader), 'Auth cookie must carry HttpOnly attribute');
+    assert.ok(/SameSite=Lax/i.test(setCookieHeader), 'Local HTTP auth cookie must use SameSite=Lax');
+
+    const cookiePair = setCookieHeader.split(';')[0];
+
+    // Authenticate purely via HttpOnly cookie without Authorization header
+    const meOrdersRes = await fetch(`${baseUrl}/api/orders/my-orders`, {
+      headers: { Cookie: cookiePair }
+    });
+    assert.equal(meOrdersRes.status, 200);
+
+    // Untrusted cross-site Origin with cookie on state-changing POST must be blocked by CSRF guard
+    const csrfBlockedRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://evil-attacker.example.com'
+      },
+      body: JSON.stringify({ items: [] })
+    });
+    assert.equal(csrfBlockedRes.status, 403);
+
+    // Allowlisted origin proceeds past CSRF check into normal controller validation
+    const csrfAllowedRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://infinityhub-pro.vercel.app'
+      },
+      body: JSON.stringify({ items: [] })
+    });
+    assert.equal(csrfAllowedRes.status, 400);
+
+    // Logout clears the HttpOnly cookie
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: cookiePair }
+    });
+    assert.equal(logoutRes.status, 200);
+    const clearCookieHeader = logoutRes.headers.get('set-cookie') || '';
+    assert.ok(clearCookieHeader.includes('technova_auth=;'), 'Logout must clear technova_auth cookie');
+  } finally {
+    if (origCompare === undefined) delete userA.comparePassword;
+    else userA.comparePassword = origCompare;
+    Order.find = origOrderFind;
+    Order.countDocuments = origOrderCount;
+  }
+});

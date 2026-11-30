@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import OtpToken from '../models/OtpToken.js';
 import { generateToken } from '../utils/generateToken.js';
+import { setAuthCookie, clearAuthCookie } from '../middleware/auth.js';
 import { getTrustedFrontendUrl } from '../utils/origins.js';
 import {
   sendWelcomeEmail,
@@ -283,8 +284,9 @@ export const verifyRegisterOtp = async (req, res, next) => {
     sendWelcomeEmail(user.email, user.name, getFrontendUrl(req))
       .catch((e) => console.warn('[Welcome Email Notice]', e.message));
 
-    // Generate JWT Auth Token with version
+    // Generate JWT Auth Token with version and attach HttpOnly cookie
     const token = generateToken(user._id, user.role, user.tokenVersion || 0);
+    setAuthCookie(res, token, req);
 
     return res.status(201).json({
       success: true,
@@ -359,6 +361,7 @@ export const magicVerify = async (req, res, next) => {
         .catch((e) => console.warn('[Welcome Email Notice]', e.message));
 
       const jwtToken = generateToken(user._id, user.role, user.tokenVersion || 0);
+      setAuthCookie(res, jwtToken, req);
 
       return res.status(200).json({
         success: true,
@@ -629,6 +632,7 @@ export const login = async (req, res, next) => {
     }
 
     const token = generateToken(user._id, user.role, user.tokenVersion || 0);
+    setAuthCookie(res, token, req);
 
     res.status(200).json({
       success: true,
@@ -650,6 +654,14 @@ export const login = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+export const logout = async (req, res) => {
+  clearAuthCookie(res, req);
+  return res.status(200).json({
+    success: true,
+    message: 'Logged out successfully'
+  });
 };
 
 export const verifyEmail = async (req, res, next) => {

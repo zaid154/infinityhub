@@ -1,11 +1,105 @@
 import User from '../models/User.js';
 import { verifyAuthToken } from '../utils/generateToken.js';
+import { getAllowedOrigins } from '../utils/origins.js';
 
-const extractBearerToken = (req) => {
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    return req.headers.authorization.split(' ')[1];
+export const AUTH_COOKIE_NAME = 'technova_auth';
+
+const parseCookies = (cookieHeader) => {
+  const cookies = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return cookies;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        cookies[key] = decodeURIComponent(rawVal);
+      } catch {
+        cookies[key] = rawVal;
+      }
+    }
   }
-  return null;
+  return cookies;
+};
+
+const getCookieAttributes = (req) => {
+  const originHeader = typeof req?.headers?.origin === 'string' ? req.headers.origin : '';
+  const forwardedProto = typeof req?.headers?.['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : '';
+  const isHttps = Boolean(req?.secure || forwardedProto.includes('https') || originHeader.startsWith('https://'));
+
+  let isCrossSiteDirect = false;
+  if (isHttps && originHeader) {
+    try {
+      const originHost = new URL(originHeader).hostname;
+      const proxyHost = (typeof req?.headers?.['x-forwarded-host'] === 'string' && req.headers['x-forwarded-host']) || req?.hostname || '';
+      isCrossSiteDirect = Boolean(originHost && proxyHost && !proxyHost.includes(originHost));
+    } catch {
+      isCrossSiteDirect = false;
+    }
+  }
+
+  return {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isCrossSiteDirect ? 'none' : 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  };
+};
+
+export const setAuthCookie = (res, token, req) => {
+  if (!res || typeof res.cookie !== 'function' || !token) return;
+  res.cookie(AUTH_COOKIE_NAME, token, getCookieAttributes(req));
+};
+
+export const clearAuthCookie = (res, req) => {
+  if (!res || typeof res.clearCookie !== 'function') return;
+  const attrs = getCookieAttributes(req);
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: attrs.httpOnly,
+    secure: attrs.secure,
+    sameSite: attrs.sameSite,
+    path: attrs.path
+  });
+};
+
+const extractAuthContext = (req) => {
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+    return { token: req.headers.authorization.split(' ')[1], viaCookie: false };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  if (cookies[AUTH_COOKIE_NAME]) {
+    return { token: cookies[AUTH_COOKIE_NAME], viaCookie: true };
+  }
+  return { token: null, viaCookie: false };
+};
+
+const isOriginAllowedForCookieMutation = (req) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+  if (!origin && !referer) {
+    return true;
+  }
+  const allowedSet = new Set(getAllowedOrigins());
+  if (origin) {
+    try {
+      return allowedSet.has(new URL(origin).origin);
+    } catch {
+      return false;
+    }
+  }
+  if (referer) {
+    try {
+      return allowedSet.has(new URL(referer).origin);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 };
 
 const isSessionValidForUser = (decoded, user) => {
@@ -20,12 +114,19 @@ const isSessionValidForUser = (decoded, user) => {
 };
 
 export const protect = async (req, res, next) => {
-  const token = extractBearerToken(req);
+  const { token, viaCookie } = extractAuthContext(req);
 
   if (!token) {
     return res.status(401).json({
       success: false,
       message: 'Access denied. No authentication token provided.'
+    });
+  }
+
+  if (viaCookie && !isOriginAllowedForCookieMutation(req)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden. Cross-site request blocked.'
     });
   }
 
@@ -85,7 +186,7 @@ export const adminOnly = (req, res, next) => {
 };
 
 export const optionalAuth = async (req, res, next) => {
-  const token = extractBearerToken(req);
+  const { token } = extractAuthContext(req);
   if (!token) return next();
 
   try {

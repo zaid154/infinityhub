@@ -1,7 +1,16 @@
 import axios from 'axios';
 
+const resolveApiBaseUrl = () => {
+  // Route same-origin via Vercel /api rewrite so HttpOnly session cookies stay first-party across all browsers
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+    return '/api';
+  }
+  return import.meta.env.VITE_API_URL || '/api';
+};
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: resolveApiBaseUrl(),
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -63,13 +72,9 @@ export const cachedGet = async (url, config = {}, ttlMs = 15_000) => {
   return reqPromise;
 };
 
-// Request interceptor to attach JWT token and invalidate public caches on mutations
+// Request interceptor to invalidate client GET caches cleanly on mutations
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('technova_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
     const method = (config.method || 'get').toLowerCase();
     if (method !== 'get' && method !== 'head' && method !== 'options') {
       invalidateClientCache();
@@ -79,14 +84,14 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle auth errors
+// Response interceptor to handle auth errors without breaking initial /auth/me session probes
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const reqUrl = error.config?.url || '';
+    const isSessionCheck = reqUrl.includes('/auth/me') || reqUrl.includes('/auth/login');
+    if (error.response && error.response.status === 401 && !isSessionCheck) {
       if (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/dashboard')) {
-        localStorage.removeItem('technova_token');
-        localStorage.removeItem('technova_user');
         window.location.href = '/login?expired=true';
       }
     }

@@ -2,6 +2,7 @@ import express from 'express';
 import {
   register,
   login,
+  logout,
   verifyEmail,
   resendVerification,
   forgotPassword,
@@ -51,6 +52,7 @@ router.post('/magic-verify', verificationRateLimiter, magicVerify);
 // Standard & Legacy Endpoints (Fully Backward-Compatible)
 router.post('/register', otpRateLimiter, checkDisposableEmail, register);
 router.post('/login', authAttemptRateLimiter, login);
+router.post('/logout', logout);
 router.get('/verify-email/:token', verificationRateLimiter, verifyEmail);
 router.post('/resend-verification', otpRateLimiter, checkDisposableEmail, resendVerification);
 router.post('/forgot-password', otpRateLimiter, forgotPassword);

@@ -6,26 +6,24 @@ const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('technova_token'));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Purge any legacy client-side token remnants in favor of HttpOnly server session cookies
+    localStorage.removeItem('technova_token');
+    localStorage.removeItem('technova_user');
+
     const loadUser = async () => {
-      const storedToken = localStorage.getItem('technova_token');
-      if (storedToken) {
-        try {
-          const res = await api.get('/auth/me');
-          if (res.data.success) {
-            setUser(res.data.user);
-          }
-        } catch {
-          console.error('[Auth Error] Session expired or invalid');
-          localStorage.removeItem('technova_token');
-          setUser(null);
-          setToken(null);
+      try {
+        const res = await api.get('/auth/me');
+        if (res.data.success) {
+          setUser(res.data.user);
         }
+      } catch {
+        setUser(null);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     loadUser();
@@ -35,8 +33,6 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await api.post('/auth/login', { email, password });
       if (res.data.success) {
-        localStorage.setItem('technova_token', res.data.token);
-        setToken(res.data.token);
         setUser(res.data.user);
         toast.success(`Welcome back, ${res.data.user.name}!`);
         return { success: true, user: res.data.user };
@@ -77,14 +73,12 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await api.post('/auth/verify-register-otp', { email, otp });
       if (res.data.success) {
-        if (res.data.token && res.data.user) {
-          localStorage.setItem('technova_token', res.data.token);
-          setToken(res.data.token);
+        if (res.data.user) {
           setUser(res.data.user);
         }
         toast.dismiss();
         toast.success(res.data.message || 'Corporate account activated successfully!', { id: 'verify-otp-success' });
-        return { success: true, user: res.data.user, token: res.data.token };
+        return { success: true, user: res.data.user };
       }
     } catch (err) {
       const message = err.response?.data?.message || err.response?.data?.error || 'Verification failed.';
@@ -130,9 +124,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await api.post('/auth/magic-verify', { email, token });
       if (res.data.success) {
-        if (res.data.token && res.data.user) {
-          localStorage.setItem('technova_token', res.data.token);
-          setToken(res.data.token);
+        if (res.data.user) {
           setUser(res.data.user);
         }
         return { success: true, ...res.data };
@@ -148,13 +140,26 @@ export const AuthProvider = ({ children }) => {
   };
 
   const resendVerification = async (email) => {
-    return sendRegisterOtp({ email, name: 'Valued Customer', password: 'TemporaryPassword123!' });
+    try {
+      const res = await api.post('/auth/resend-verification', { email });
+      if (res.data.success) {
+        toast.dismiss();
+        toast.success(res.data.message || 'Verification code sent to your email!', { id: 'resend-otp-success' });
+        return { success: true, message: res.data.message };
+      }
+    } catch (err) {
+      const message = err.response?.data?.message || err.response?.data?.error || 'Failed to resend verification code.';
+      toast.dismiss();
+      toast.error(message, { id: 'resend-otp-error' });
+      return { success: false, message };
+    }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await api.post('/auth/logout').catch(() => {});
     localStorage.removeItem('technova_token');
+    localStorage.removeItem('technova_user');
     setUser(null);
-    setToken(null);
     toast.success('Logged out successfully');
   };
 
@@ -177,7 +182,6 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
-        token,
         loading,
         isAuthenticated: !!user,
         isAdmin: user?.role === 'admin',
