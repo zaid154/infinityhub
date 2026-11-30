@@ -14,10 +14,13 @@ const seed = async () => {
     await mongoose.connect(process.env.MONGO_URI);
     console.log('[Seed] Connected.');
 
-    // 1. Seed Admin User
-    const adminEmail = (process.env.ADMIN_EMAIL || 'zaidm1323@gmail.com').toLowerCase();
-    const adminPassword = process.env.ADMIN_PASSWORD || 'Zaid@9999201255';
+    // 1. Seed Admin User (Requires explicit env configuration; no hardcoded secret fallbacks)
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
     const adminName = process.env.ADMIN_NAME || 'Nova Infotech Administrator';
+    if (!adminEmail || !adminPassword) {
+      throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must be configured in environment before seeding admin account.');
+    }
     let admin = await User.findOne({ email: adminEmail });
 
     if (!admin) {

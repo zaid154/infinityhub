@@ -1,31 +1,33 @@
 import CustomerDemand from '../models/CustomerDemand.js';
-import Product from '../models/Product.js';
+import { escapeRegex, isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
+
+const VALID_DEMAND_STATUSES = new Set(['demand_logged', 'procurement_planned', 'stocked_listed', 'dismissed']);
+const VALID_DEMAND_SOURCES = new Set(['ai_chat', 'catalog_search']);
 
 // @desc    Get all captured customer demand & unstocked inquiries
 // @route   GET /api/demand
 // @access  Admin only
 export const getCustomerDemands = async (req, res, next) => {
   try {
-    const { status, source, sort = 'frequency', page = 1, limit = 25 } = req.query;
+    const { status, source, sort = 'frequency' } = req.query;
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 25, maxLimit: 100 });
 
     const query = {};
-    if (status && status !== 'all') {
+    if (status && status !== 'all' && VALID_DEMAND_STATUSES.has(String(status))) {
       query.procurement_status = status;
     }
-    if (source && source !== 'all') {
+    if (source && source !== 'all' && VALID_DEMAND_SOURCES.has(String(source))) {
       query.source = source;
     }
 
     const sortOption = sort === 'recent' ? { last_queried_at: -1 } : { frequency: -1, last_queried_at: -1 };
-
-    const skip = (Number(page) - 1) * Number(limit);
 
     const [demands, total, statsAgg, topDemands] = await Promise.all([
       CustomerDemand.find(query)
         .populate('user', 'name email phone company_name designation')
         .sort(sortOption)
         .skip(skip)
-        .limit(Number(limit)),
+        .limit(limit),
       CustomerDemand.countDocuments(query),
       CustomerDemand.aggregate([
         {
@@ -59,8 +61,8 @@ export const getCustomerDemands = async (req, res, next) => {
       success: true,
       demands,
       total,
-      page: Number(page),
-      totalPages: Math.ceil(total / Number(limit)),
+      page,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       stats: {
         totalQueries: stats.totalQueries || 0,
         unstockedCount: stats.unstockedCount || 0,
@@ -79,7 +81,14 @@ export const getCustomerDemands = async (req, res, next) => {
 // @access  Admin only
 export const updateCustomerDemand = async (req, res, next) => {
   try {
-    const { procurement_status, admin_notes } = req.body;
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid demand identifier' });
+    }
+
+    const { procurement_status, admin_notes } = req.body || {};
+    if (procurement_status && !VALID_DEMAND_STATUSES.has(procurement_status)) {
+      return res.status(400).json({ success: false, message: 'Invalid procurement_status value' });
+    }
 
     const demand = await CustomerDemand.findById(req.params.id);
     if (!demand) {
@@ -87,7 +96,7 @@ export const updateCustomerDemand = async (req, res, next) => {
     }
 
     if (procurement_status) demand.procurement_status = procurement_status;
-    if (admin_notes !== undefined) demand.admin_notes = admin_notes;
+    if (admin_notes !== undefined) demand.admin_notes = sanitizeString(admin_notes, 1000);
 
     await demand.save();
 
@@ -106,6 +115,10 @@ export const updateCustomerDemand = async (req, res, next) => {
 // @access  Admin only
 export const deleteCustomerDemand = async (req, res, next) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid demand identifier' });
+    }
+
     const demand = await CustomerDemand.findByIdAndDelete(req.params.id);
     if (!demand) {
       return res.status(404).json({ success: false, message: 'Demand record not found' });
@@ -125,12 +138,12 @@ export const deleteCustomerDemand = async (req, res, next) => {
 // @access  Public
 export const logSearchQuery = async (req, res, next) => {
   try {
-    const { query, results_count = 0 } = req.body;
-    if (!query || query.trim().length < 2) {
+    const { query, results_count = 0 } = req.body || {};
+    if (typeof query !== 'string' || query.trim().length < 2) {
       return res.status(200).json({ success: true });
     }
 
-    const cleanQuery = query.trim();
+    const cleanQuery = sanitizeString(query, 150);
 
     // Check if results were 0 (unstocked search)
     const isUnstocked = Number(results_count) === 0;
@@ -148,7 +161,7 @@ export const logSearchQuery = async (req, res, next) => {
 
     // Find if same query exists
     const existing = await CustomerDemand.findOne({
-      query_text: { $regex: new RegExp(`^${cleanQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      query_text: { $regex: new RegExp(`^${escapeRegex(cleanQuery)}$`, 'i') },
       source: 'catalog_search'
     });
 
@@ -182,7 +195,6 @@ export const logSearchQuery = async (req, res, next) => {
 
     res.status(200).json({ success: true });
   } catch (error) {
-    // Fail silently for background analytics
     console.warn('[LogSearch Error]', error.message);
     res.status(200).json({ success: true });
   }

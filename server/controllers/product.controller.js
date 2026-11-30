@@ -1,7 +1,47 @@
-import mongoose from 'mongoose';
 import slugify from 'slugify';
 import Product from '../models/Product.js';
 import Category from '../models/Category.js';
+import { appCache, buildCacheKey, invalidateCatalogCaches } from '../utils/cache.js';
+import {
+  escapeRegex,
+  isSafeHttpUrl,
+  isValidObjectId,
+  parsePagination,
+  pickAllowedFields,
+  sanitizeString
+} from '../middleware/validate.js';
+
+const VALID_CONDITIONS = new Set(['brand_new', 'open_box', 'grade_a_plus', 'grade_a', 'grade_b', 'for_parts']);
+const VALID_AVAILABILITY = new Set(['sale', 'rent', 'both']);
+const VALID_GST_RATES = new Set([0, 5, 12, 18, 28]);
+const ALLOWED_PRODUCT_UPDATE_FIELDS = [
+  'title',
+  'description',
+  'brand',
+  'model',
+  'category',
+  'condition',
+  'available_for',
+  'is_active',
+  'sale_price',
+  'rental_price_monthly',
+  'stock_quantity',
+  'sale_stock',
+  'rental_stock',
+  'images',
+  'specs',
+  'gst_rate',
+  'is_featured',
+  'is_hot_deal'
+];
+
+const sanitizeImages = (images) => {
+  if (!Array.isArray(images)) return [];
+  return images
+    .filter((item) => typeof item === 'string' && isSafeHttpUrl(item, { allowEmpty: false, allowRelative: true }))
+    .map((item) => item.trim())
+    .slice(0, 20);
+};
 
 // @desc    Get all products with filters, search, sort & pagination
 // @route   GET /api/products
@@ -15,82 +55,111 @@ export const getProducts = async (req, res, next) => {
       available_for,
       search,
       sort,
-      page = 1,
-      limit = 12,
       minPrice,
       maxPrice
     } = req.query;
 
-    const andConditions = [{ is_active: true }];
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 12, maxLimit: 100 });
+    const cleanSearch = typeof search === 'string' ? search.trim().slice(0, 100) : '';
+    const cleanCategory = typeof category === 'string' ? category.trim().slice(0, 60) : '';
+    const cleanBrand = typeof brand === 'string' ? brand.trim().slice(0, 60) : '';
+    const cleanCondition = typeof condition === 'string' ? condition.trim() : '';
+    const cleanAvail = typeof available_for === 'string' ? available_for.trim() : '';
+    const cleanSort = typeof sort === 'string' ? sort.trim() : '';
 
-    if (category && category !== 'all') {
-      const singular = category.replace(/s$/, '');
-      andConditions.push({ category: { $in: [category, singular, `${singular}s`] } });
-    }
-    if (brand && brand !== 'all') {
-      andConditions.push({ brand: new RegExp(`^${brand}$`, 'i') });
-    }
-    if (condition && condition !== 'all') {
-      andConditions.push({ condition });
-    }
-    if (available_for && available_for !== 'all') {
-      andConditions.push({
-        $or: [{ available_for }, { available_for: 'both' }]
-      });
-    }
-
-    if (minPrice || maxPrice) {
-      const priceFilter = {};
-      if (minPrice) priceFilter.$gte = Number(minPrice);
-      if (maxPrice) priceFilter.$lte = Number(maxPrice);
-      andConditions.push({ sale_price: priceFilter });
-    }
-
-    if (search && search.trim()) {
-      const cleanSearch = search.trim();
-      const escaped = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const searchRegex = new RegExp(escaped, 'i');
-      andConditions.push({
-        $or: [
-          { title: searchRegex },
-          { brand: searchRegex },
-          { model: searchRegex },
-          { category: searchRegex },
-          { description: searchRegex },
-          { 'specs.processor': searchRegex },
-          { 'specs.ram': searchRegex },
-          { 'specs.storage': searchRegex },
-          { 'specs.screen_size': searchRegex },
-          { 'specs.gpu_model': searchRegex },
-          { 'specs.generation': searchRegex },
-          { 'specs.operating_system': searchRegex }
-        ]
-      });
-    }
-
-    const query = andConditions.length > 1 ? { $and: andConditions } : andConditions[0];
-
-    // Sorting
-    let sortQuery = { createdAt: -1 };
-    if (sort === 'price_asc') sortQuery = { sale_price: 1 };
-    if (sort === 'price_desc') sortQuery = { sale_price: -1 };
-    if (sort === 'featured') sortQuery = { is_featured: -1, createdAt: -1 };
-
-    const skip = (Number(page) - 1) * Number(limit);
-
-    const [products, total] = await Promise.all([
-      Product.find(query).sort(sortQuery).skip(skip).limit(Number(limit)),
-      Product.countDocuments(query)
-    ]);
-
-    res.status(200).json({
-      success: true,
-      count: products.length,
-      total,
-      page: Number(page),
-      totalPages: Math.ceil(total / Number(limit)),
-      products
+    const cacheKey = buildCacheKey('products', {
+      category: cleanCategory,
+      brand: cleanBrand,
+      condition: cleanCondition,
+      available_for: cleanAvail,
+      search: cleanSearch,
+      sort: cleanSort,
+      minPrice,
+      maxPrice,
+      page,
+      limit
     });
+
+    const payload = await appCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const andConditions = [{ is_active: true }];
+
+        if (cleanCategory && cleanCategory !== 'all') {
+          const singular = cleanCategory.replace(/s$/, '');
+          andConditions.push({ category: { $in: [cleanCategory, singular, `${singular}s`] } });
+        }
+        if (cleanBrand && cleanBrand !== 'all') {
+          andConditions.push({ brand: new RegExp(`^${escapeRegex(cleanBrand)}$`, 'i') });
+        }
+        if (cleanCondition && cleanCondition !== 'all' && VALID_CONDITIONS.has(cleanCondition)) {
+          andConditions.push({ condition: cleanCondition });
+        }
+        if (cleanAvail && cleanAvail !== 'all' && VALID_AVAILABILITY.has(cleanAvail)) {
+          andConditions.push({
+            $or: [{ available_for: cleanAvail }, { available_for: 'both' }]
+          });
+        }
+
+        const parsedMin = minPrice !== undefined && minPrice !== '' ? Number(minPrice) : null;
+        const parsedMax = maxPrice !== undefined && maxPrice !== '' ? Number(maxPrice) : null;
+        if (
+          (parsedMin !== null && Number.isFinite(parsedMin) && parsedMin >= 0) ||
+          (parsedMax !== null && Number.isFinite(parsedMax) && parsedMax >= 0)
+        ) {
+          const priceFilter = {};
+          if (parsedMin !== null && Number.isFinite(parsedMin) && parsedMin >= 0) priceFilter.$gte = parsedMin;
+          if (parsedMax !== null && Number.isFinite(parsedMax) && parsedMax >= 0) priceFilter.$lte = parsedMax;
+          andConditions.push({ sale_price: priceFilter });
+        }
+
+        if (cleanSearch) {
+          const escaped = escapeRegex(cleanSearch);
+          const searchRegex = new RegExp(escaped, 'i');
+          andConditions.push({
+            $or: [
+              { title: searchRegex },
+              { brand: searchRegex },
+              { model: searchRegex },
+              { category: searchRegex },
+              { description: searchRegex },
+              { 'specs.processor': searchRegex },
+              { 'specs.ram': searchRegex },
+              { 'specs.storage': searchRegex },
+              { 'specs.screen_size': searchRegex },
+              { 'specs.gpu_model': searchRegex },
+              { 'specs.generation': searchRegex },
+              { 'specs.operating_system': searchRegex }
+            ]
+          });
+        }
+
+        const query = andConditions.length > 1 ? { $and: andConditions } : andConditions[0];
+
+        let sortQuery = { createdAt: -1 };
+        if (cleanSort === 'price_asc') sortQuery = { sale_price: 1 };
+        if (cleanSort === 'price_desc') sortQuery = { sale_price: -1 };
+        if (cleanSort === 'featured') sortQuery = { is_featured: -1, createdAt: -1 };
+
+        const [products, total] = await Promise.all([
+          Product.find(query).sort(sortQuery).skip(skip).limit(limit).lean(),
+          Product.countDocuments(query)
+        ]);
+
+        return {
+          success: true,
+          count: products.length,
+          total,
+          page,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+          products
+        };
+      },
+      { ttlMs: 30_000, swrMs: 90_000 }
+    );
+
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=90');
+    res.status(200).json(payload);
   } catch (error) {
     next(error);
   }
@@ -98,31 +167,55 @@ export const getProducts = async (req, res, next) => {
 
 // @desc    Get single product by slug or id
 // @route   GET /api/products/:slug
-// @access  Public
+// @access  Public (Admin may also inspect inactive products by id/slug)
 export const getProductBySlug = async (req, res, next) => {
   try {
-    const isObjectId = mongoose.Types.ObjectId.isValid(req.params.slug);
-    const query = isObjectId
-      ? { $or: [{ slug: req.params.slug }, { _id: req.params.slug }], is_active: true }
-      : { slug: req.params.slug, is_active: true };
-
-    const product = await Product.findOne(query);
-
-    if (!product) {
+    const rawParam = sanitizeString(req.params.slug, 180);
+    if (!rawParam) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    // Fetch related products from same category
-    const related = await Product.find({
-      category: product.category,
-      _id: { $ne: product._id },
-      is_active: true
-    }).limit(4);
+    const isAdmin = Boolean(req.user && req.user.role === 'admin');
+    const cacheKey = buildCacheKey('product', { slugOrId: rawParam, isAdmin });
+    const cachedResult = await appCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const activeFilter = isAdmin ? {} : { is_active: true };
+        const query = isValidObjectId(rawParam)
+          ? { $or: [{ slug: rawParam }, { _id: rawParam }], ...activeFilter }
+          : { slug: rawParam, ...activeFilter };
 
+        const product = await Product.findOne(query).lean();
+        if (!product) {
+          return null;
+        }
+
+        const related = await Product.find({
+          category: product.category,
+          _id: { $ne: product._id },
+          is_active: true
+        })
+          .limit(4)
+          .lean();
+
+        return { product, related };
+      },
+      { ttlMs: isAdmin ? 15_000 : 45_000, swrMs: isAdmin ? 30_000 : 120_000, cacheNegative: true, negativeTtlMs: 10_000 }
+    );
+
+    if (!cachedResult) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    if (!isAdmin) {
+      res.set('Cache-Control', 'public, max-age=45, stale-while-revalidate=120');
+    } else {
+      res.set('Cache-Control', 'private, no-store');
+    }
     res.status(200).json({
       success: true,
-      product,
-      related
+      product: cachedResult.product,
+      related: cachedResult.related
     });
   } catch (error) {
     next(error);
@@ -134,15 +227,24 @@ export const getProductBySlug = async (req, res, next) => {
 // @access  Public
 export const getFeaturedProducts = async (req, res, next) => {
   try {
-    const [featured, hotDeals] = await Promise.all([
-      Product.find({ is_featured: true, is_active: true }).limit(6),
-      Product.find({ is_hot_deal: true, is_active: true }).limit(6)
-    ]);
+    const cacheKey = buildCacheKey('featured', { home: true });
+    const data = await appCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const [featured, hotDeals] = await Promise.all([
+          Product.find({ is_featured: true, is_active: true }).limit(6).lean(),
+          Product.find({ is_hot_deal: true, is_active: true }).limit(6).lean()
+        ]);
+        return { featured, hotDeals };
+      },
+      { ttlMs: 60_000, swrMs: 120_000 }
+    );
 
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     res.status(200).json({
       success: true,
-      featured,
-      hotDeals
+      featured: data.featured,
+      hotDeals: data.hotDeals
     });
   } catch (error) {
     next(error);
@@ -170,17 +272,20 @@ export const createProduct = async (req, res, next) => {
       gst_rate,
       is_featured,
       is_hot_deal
-    } = req.body;
+    } = req.body || {};
 
-    if (!title || !brand || !category) {
+    const cleanTitle = sanitizeString(title, 200);
+    const cleanBrand = sanitizeString(brand, 80);
+    const cleanCategory = sanitizeString(category, 80);
+
+    if (!cleanTitle || !cleanBrand || !cleanCategory) {
       return res.status(400).json({
         success: false,
         message: 'Product title, brand, and category are required.'
       });
     }
 
-    // Unique slug creation
-    let baseSlug = slugify(title, { lower: true, strict: true });
+    const baseSlug = slugify(cleanTitle, { lower: true, strict: true }) || 'product';
     let slug = baseSlug;
     let counter = 1;
     while (await Product.findOne({ slug })) {
@@ -188,44 +293,53 @@ export const createProduct = async (req, res, next) => {
       counter++;
     }
 
-    // If GST rate not specified, check category default
     let finalGstRate = gst_rate !== undefined ? Number(gst_rate) : 18;
     if (gst_rate === undefined) {
-      const catObj = await Category.findOne({ slug: category });
+      const catObj = await Category.findOne({ slug: cleanCategory });
       if (catObj && catObj.default_gst_rate !== undefined) {
         finalGstRate = catObj.default_gst_rate;
       }
     }
+    if (!VALID_GST_RATES.has(finalGstRate)) {
+      return res.status(400).json({ success: false, message: 'GST rate must be 0, 5, 12, 18, or 28.' });
+    }
 
-    const parsedSaleStock = req.body.sale_stock !== undefined ? Number(req.body.sale_stock) : (available_for === 'rent' ? 0 : Number(stock_quantity) || 1);
-    const parsedRentalStock = req.body.rental_stock !== undefined ? Number(req.body.rental_stock) : (available_for === 'sale' ? 0 : Number(stock_quantity) || 0);
+    const parsedAvail = VALID_AVAILABILITY.has(available_for) ? available_for : 'both';
+    const parsedCond = VALID_CONDITIONS.has(condition) ? condition : 'grade_a_plus';
+    const parsedSaleStock = req.body.sale_stock !== undefined
+      ? Math.max(0, Number(req.body.sale_stock) || 0)
+      : (parsedAvail === 'rent' ? 0 : Math.max(0, Number(stock_quantity) || 1));
+    const parsedRentalStock = req.body.rental_stock !== undefined
+      ? Math.max(0, Number(req.body.rental_stock) || 0)
+      : (parsedAvail === 'sale' ? 0 : Math.max(0, Number(stock_quantity) || 0));
 
-    const resolvedSalePrice = Number(sale_price !== undefined ? sale_price : req.body.price) || 0;
-    const resolvedRentalPrice = Number(rental_price_monthly !== undefined ? rental_price_monthly : req.body.monthly_rental_price) || 0;
-
+    const resolvedSalePrice = Math.max(0, Number(sale_price !== undefined ? sale_price : req.body.price) || 0);
+    const resolvedRentalPrice = Math.max(0, Number(rental_price_monthly !== undefined ? rental_price_monthly : req.body.monthly_rental_price) || 0);
     const is_active = req.body.is_active !== undefined ? Boolean(req.body.is_active) : true;
 
     const product = await Product.create({
-      title,
+      title: cleanTitle,
       slug,
-      description: description || '',
-      brand,
-      model: model || '',
-      category,
-      condition: condition || 'grade_a_plus',
-      available_for: available_for || 'both',
+      description: sanitizeString(description, 5000),
+      brand: cleanBrand,
+      model: sanitizeString(model, 120),
+      category: cleanCategory,
+      condition: parsedCond,
+      available_for: parsedAvail,
       is_active,
       sale_price: resolvedSalePrice,
       rental_price_monthly: resolvedRentalPrice,
-      stock_quantity: Number(stock_quantity) || (parsedSaleStock + parsedRentalStock) || 1,
+      stock_quantity: Math.max(0, Number(stock_quantity) || (parsedSaleStock + parsedRentalStock) || 1),
       sale_stock: parsedSaleStock,
       rental_stock: parsedRentalStock,
-      images: images || [],
-      specs: specs || {},
+      images: sanitizeImages(images),
+      specs: specs && typeof specs === 'object' && !Array.isArray(specs) ? specs : {},
       gst_rate: finalGstRate,
       is_featured: Boolean(is_featured),
       is_hot_deal: Boolean(is_hot_deal)
     });
+
+    invalidateCatalogCaches();
 
     res.status(201).json({
       success: true,
@@ -242,16 +356,46 @@ export const createProduct = async (req, res, next) => {
 // @access  Admin only
 export const updateProduct = async (req, res, next) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid product identifier' });
+    }
+
     const product = await Product.findById(req.params.id);
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    const updates = { ...req.body };
+    const updates = pickAllowedFields(req.body, ALLOWED_PRODUCT_UPDATE_FIELDS);
+    if (updates.title !== undefined) updates.title = sanitizeString(updates.title, 200);
+    if (updates.description !== undefined) updates.description = sanitizeString(updates.description, 5000);
+    if (updates.brand !== undefined) updates.brand = sanitizeString(updates.brand, 80);
+    if (updates.model !== undefined) updates.model = sanitizeString(updates.model, 120);
+    if (updates.category !== undefined) updates.category = sanitizeString(updates.category, 80);
+    if (updates.condition !== undefined && !VALID_CONDITIONS.has(updates.condition)) {
+      return res.status(400).json({ success: false, message: 'Invalid product condition value' });
+    }
+    if (updates.available_for !== undefined && !VALID_AVAILABILITY.has(updates.available_for)) {
+      return res.status(400).json({ success: false, message: 'Invalid available_for value' });
+    }
+    if (updates.gst_rate !== undefined && !VALID_GST_RATES.has(Number(updates.gst_rate))) {
+      return res.status(400).json({ success: false, message: 'GST rate must be 0, 5, 12, 18, or 28' });
+    }
+    if (updates.images !== undefined) {
+      updates.images = sanitizeImages(updates.images);
+    }
 
-    // If title changed, update slug
+    for (const numField of ['sale_price', 'rental_price_monthly', 'stock_quantity', 'sale_stock', 'rental_stock']) {
+      if (updates[numField] !== undefined) {
+        const val = Number(updates[numField]);
+        if (!Number.isFinite(val) || val < 0) {
+          return res.status(400).json({ success: false, message: `${numField} must be a non-negative number.` });
+        }
+        updates[numField] = val;
+      }
+    }
+
     if (updates.title && updates.title !== product.title) {
-      let baseSlug = slugify(updates.title, { lower: true, strict: true });
+      const baseSlug = slugify(updates.title, { lower: true, strict: true }) || 'product';
       let slug = baseSlug;
       let counter = 1;
       while (await Product.findOne({ slug, _id: { $ne: product._id } })) {
@@ -266,6 +410,8 @@ export const updateProduct = async (req, res, next) => {
       { $set: updates },
       { new: true, runValidators: true }
     );
+
+    invalidateCatalogCaches();
 
     res.status(200).json({
       success: true,
@@ -282,12 +428,17 @@ export const updateProduct = async (req, res, next) => {
 // @access  Admin only
 export const deleteProduct = async (req, res, next) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid product identifier' });
+    }
+
     const product = await Product.findById(req.params.id);
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
     await product.deleteOne();
+    invalidateCatalogCaches();
 
     res.status(200).json({
       success: true,

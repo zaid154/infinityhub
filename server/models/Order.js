@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 
 const orderItemSchema = new mongoose.Schema({
   product: {
@@ -113,13 +114,23 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Auto-generate invoice number before save if not present
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ order_status: 1, createdAt: -1 });
+orderSchema.index({ payment_status: 1, createdAt: -1 });
+orderSchema.index(
+  { razorpay_payment_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { razorpay_payment_id: { $type: 'string', $gt: '' } }
+  }
+);
+
+// Auto-generate high-entropy invoice number before save if not present
 orderSchema.pre('save', async function (next) {
   if (!this.invoice_number) {
-    const date = new Date();
-    const year = date.getFullYear();
-    const random = Math.floor(1000 + Math.random() * 9000);
-    this.invoice_number = `INV-${year}-${random}`;
+    const year = new Date().getFullYear();
+    const suffix = crypto.randomBytes(4).toString('hex').toUpperCase();
+    this.invoice_number = `INV-${year}-${suffix}`;
   }
   next();
 });

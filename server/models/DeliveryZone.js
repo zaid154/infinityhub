@@ -42,5 +42,8 @@ const deliveryZoneSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+deliveryZoneSchema.index({ is_active: 1, zone_name: 1 });
+deliveryZoneSchema.index({ pincode_prefixes: 1, is_active: 1 });
+
 const DeliveryZone = mongoose.model('DeliveryZone', deliveryZoneSchema);
 export default DeliveryZone;

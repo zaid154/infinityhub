@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Printer, ArrowLeft, ShieldCheck, CheckCircle2, CreditCard } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
+import api from '../services/api';
+import { sanitizeSafeUrl } from '../utils/imageHelper';
 
 /**
  * Converts Indian Rupee number to formal Indian accounting words
@@ -81,7 +83,32 @@ function formatInvoiceDate(dateVal) {
 
 export default function InvoiceModal({ order, onClose }) {
   const { settings } = useSettings();
+  const [remittanceBank, setRemittanceBank] = useState(null);
+  const orderId = order?._id;
+
+  useEffect(() => {
+    if (!orderId) return;
+    let mounted = true;
+    api
+      .get('/settings/remittance')
+      .then((res) => {
+        if (mounted && res.data?.success && res.data?.remittance?.bank_details) {
+          setRemittanceBank(res.data.remittance.bank_details);
+        }
+      })
+      .catch(() => {
+        // Fallback safely to settings bank_details if endpoint unreachable
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [orderId]);
+
   if (!order) return null;
+
+  const bankDetails = remittanceBank || settings?.bank_details || {};
+  const safeSealUrl = sanitizeSafeUrl(settings?.company_seal_url);
+  const safeSignatureUrl = sanitizeSafeUrl(settings?.signature_url);
 
   const handlePrint = () => {
     window.print();
@@ -364,27 +391,27 @@ export default function InvoiceModal({ order, onClose }) {
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] font-mono pt-1 text-slate-700">
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">Beneficiary Name:</span>
-                    <strong>{settings?.bank_details?.account_name || settings?.legal_name || settings?.company_name || 'Demo Infotech Private Limited [PLACEHOLDER]'}</strong>
+                    <strong>{bankDetails?.account_name || settings?.legal_name || settings?.company_name || 'Demo Infotech Private Limited [PLACEHOLDER]'}</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">Bank Name:</span>
-                    <strong>{settings?.bank_details?.bank_name || 'Bank Name [PLACEHOLDER]'}</strong>
+                    <strong>{bankDetails?.bank_name || 'Bank Name [PLACEHOLDER]'}</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">Account Number:</span>
-                    <strong className="text-[#0D3B2A]">{settings?.bank_details?.account_number || '00000000000000 [PLACEHOLDER]'}</strong> (Current)
+                    <strong className="text-[#0D3B2A]">{bankDetails?.account_number || '00000000000000 [PLACEHOLDER]'}</strong> (Current)
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">IFSC Code:</span>
-                    <strong className="text-[#0D3B2A]">{settings?.bank_details?.ifsc_code || 'BANK0000000 [PLACEHOLDER]'}</strong>
+                    <strong className="text-[#0D3B2A]">{bankDetails?.ifsc_code || 'BANK0000000 [PLACEHOLDER]'}</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">Branch:</span>
-                    <span>{settings?.bank_details?.branch || 'Corporate Branch [PLACEHOLDER]'}</span>
+                    <span>{bankDetails?.branch || 'Corporate Branch [PLACEHOLDER]'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[9.5px]">UPI ID:</span>
-                    <span>{settings?.bank_details?.upi_id || 'demoinfotech@bank'}</span>
+                    <span>{bankDetails?.upi_id || 'demoinfotech@bank'}</span>
                   </div>
                 </div>
               </div>
@@ -453,9 +480,9 @@ export default function InvoiceModal({ order, onClose }) {
               {/* Digital Seal & Manager Signature Block */}
               <div className="my-2 flex items-center justify-end gap-3 min-h-[48px]">
                 {/* Official Seal Image if configured */}
-                {settings?.company_seal_url ? (
+                {safeSealUrl ? (
                   <img
-                    src={settings.company_seal_url}
+                    src={safeSealUrl}
                     alt="Company Seal"
                     className="w-14 h-14 object-contain opacity-90 drop-shadow-xs"
                   />
@@ -467,9 +494,9 @@ export default function InvoiceModal({ order, onClose }) {
                 )}
 
                 {/* Manager Signature */}
-                {settings?.signature_url ? (
+                {safeSignatureUrl ? (
                   <img
-                    src={settings.signature_url}
+                    src={safeSignatureUrl}
                     alt="Authorized Signature"
                     className="h-11 max-w-[140px] object-contain drop-shadow-xs"
                   />

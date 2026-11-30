@@ -40,5 +40,7 @@ const OtpTokenSchema = new mongoose.Schema({
   }
 });
 
+OtpTokenSchema.index({ email: 1, type: 1 });
+
 const OtpToken = mongoose.model('OtpToken', OtpTokenSchema);
 export default OtpToken;

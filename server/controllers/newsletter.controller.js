@@ -1,21 +1,24 @@
 import NewsletterSubscriber from '../models/NewsletterSubscriber.js';
+import { parsePagination, sanitizeString } from '../middleware/validate.js';
+import { resolveClientIp } from '../middleware/securityMiddleware.js';
 
 // @desc    Subscribe to corporate newsletter with explicit DPDP consent
 // @route   POST /api/newsletter/subscribe
 // @access  Public
 export const subscribeNewsletter = async (req, res, next) => {
   try {
-    const { email, consent_given } = req.body;
+    const { email, consent_given } = req.body || {};
 
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Corporate email is required.'
       });
     }
 
+    const normalizedEmail = sanitizeString(email, 160).toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
+    if (!emailRegex.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a valid corporate email address.'
@@ -30,7 +33,6 @@ export const subscribeNewsletter = async (req, res, next) => {
       });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
     const existing = await NewsletterSubscriber.findOne({ email: normalizedEmail });
 
     if (existing) {
@@ -54,7 +56,7 @@ export const subscribeNewsletter = async (req, res, next) => {
       email: normalizedEmail,
       consent_given: true,
       consent_timestamp: new Date(),
-      consent_ip: req.ip || req.headers['x-forwarded-for'] || ''
+      consent_ip: resolveClientIp(req)
     });
 
     res.status(201).json({
@@ -67,14 +69,21 @@ export const subscribeNewsletter = async (req, res, next) => {
 };
 
 // @desc    List newsletter subscribers (Admin only)
-// @route   GET /api/admin/newsletter/subscribers
+// @route   GET /api/newsletter/subscribers
 // @access  Admin only
 export const getSubscribers = async (req, res, next) => {
   try {
-    const subscribers = await NewsletterSubscriber.find().sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+    const [subscribers, total] = await Promise.all([
+      NewsletterSubscriber.find().sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      NewsletterSubscriber.countDocuments()
+    ]);
     res.status(200).json({
       success: true,
       count: subscribers.length,
+      total,
+      page,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       subscribers
     });
   } catch (error) {

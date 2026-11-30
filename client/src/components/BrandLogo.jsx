@@ -44,13 +44,24 @@ export default function BrandLogo({
 
   // Trademark symbol display
   const tmChar = company?.tm_symbol === 'R' ? '®' : company?.tm_symbol === 'TM' ? '™' : '';
+  const safeLogoUrl = (() => {
+    const raw = typeof company?.logo_url === 'string' ? company.logo_url.trim() : '';
+    if (!raw) return '';
+    if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? raw : '';
+    } catch {
+      return '';
+    }
+  })();
 
   const content = (
     <div className={`flex items-center gap-1.5 sm:gap-2.5 group shrink-0 ${className}`}>
       {/* If custom logo URL exists, show image; otherwise show official Star Emblem */}
-      {company?.logo_url ? (
+      {safeLogoUrl ? (
         <img
-          src={company.logo_url}
+          src={safeLogoUrl}
           alt={fullBrandName}
           className={`${emblemSizes[size]} object-contain rounded-xl group-hover:scale-105 transition-transform duration-300 shrink-0`}
         />

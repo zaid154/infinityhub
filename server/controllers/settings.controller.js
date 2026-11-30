@@ -1,27 +1,80 @@
 import SiteSettings from '../models/SiteSettings.js';
 import SettingsAuditLog from '../models/SettingsAuditLog.js';
 import DeliveryZone from '../models/DeliveryZone.js';
+import { appCache, buildCacheKey, invalidateDeliveryCaches, invalidateSettingsCaches } from '../utils/cache.js';
+import {
+  isSafeHttpUrl,
+  isSafeMapsEmbedUrl,
+  isValidObjectId,
+  pickAllowedFields,
+  sanitizeString
+} from '../middleware/validate.js';
+import { resolveClientIp } from '../middleware/securityMiddleware.js';
+import { getCachedActiveDeliveryZones } from '../utils/inventory.js';
 
-// In-memory cache for public settings (60s TTL)
-let publicSettingsCache = null;
-let cacheExpiryTime = 0;
+const SETTINGS_ALLOWED_FIELDS = [
+  'brand_name',
+  'brand_name_short',
+  'company_name',
+  'tagline',
+  'tm_symbol',
+  'is_tm_registered_confirmed',
+  'logo_url',
+  'favicon_url',
+  'website_url',
+  'legal_name',
+  'cin_number',
+  'gst_number',
+  'registered_address',
+  'operations_address',
+  'address',
+  'jurisdiction_city',
+  'iso_cert_number',
+  'epr_registration_number',
+  'phone',
+  'whatsapp',
+  'email',
+  'support_email',
+  'procurement_email',
+  'business_hours',
+  'warehouse_locations',
+  'support_sla',
+  'google_maps_embed_url',
+  'grievance_officer',
+  'third_party_disclaimer',
+  'signatory_name',
+  'signatory_designation',
+  'signature_url',
+  'company_seal_url',
+  'invoice_prefix',
+  'category_gst_rates',
+  'default_gst_rate',
+  'bank_details',
+  'social_links',
+  'legal_version'
+];
 
-const invalidatePublicSettingsCache = () => {
-  publicSettingsCache = null;
-  cacheExpiryTime = 0;
-};
+const DELIVERY_ZONE_FIELDS = [
+  'zone_name',
+  'cities',
+  'states',
+  'pincode_prefixes',
+  'delivery_charge',
+  'estimated_days',
+  'is_active'
+];
 
-// Filter only public-safe fields (sanitized against leaking banking or internal signatures)
-const extractPublicSettings = (settings) => ({
+// Filter only public-safe fields (never expose banking, seals, or authorized signatures publicly)
+export const extractPublicSettings = (settings) => ({
   brand_name: settings.brand_name || 'Demo Infotech',
   brand_name_short: settings.brand_name_short || 'Demo',
   company_name: settings.company_name || settings.brand_name || 'Demo Infotech',
   tagline: settings.tagline || 'Enterprise Hardware Solutions, Flexible Corporate Rentals & ITAD Lifecycle Management',
   tm_symbol: settings.tm_symbol || 'TM',
   is_tm_registered_confirmed: Boolean(settings.is_tm_registered_confirmed),
-  logo_url: settings.logo_url || '',
-  favicon_url: settings.favicon_url || '',
-  website_url: settings.website_url || 'http://localhost:5173',
+  logo_url: isSafeHttpUrl(settings.logo_url, { allowRelative: true }) ? (settings.logo_url || '') : '',
+  favicon_url: isSafeHttpUrl(settings.favicon_url, { allowRelative: true }) ? (settings.favicon_url || '') : '',
+  website_url: isSafeHttpUrl(settings.website_url) ? (settings.website_url || 'http://localhost:5173') : 'http://localhost:5173',
   legal_name: settings.legal_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
   cin_number: settings.cin_number || 'U72900DL2024PTC000000 [PLACEHOLDER]',
   gst_number: settings.gst_number || '07AAAAA0000A1Z5 [PLACEHOLDER]',
@@ -39,7 +92,7 @@ const extractPublicSettings = (settings) => ({
   business_hours: settings.business_hours || 'Monday – Saturday: 9:30 AM – 7:30 PM IST',
   warehouse_locations: settings.warehouse_locations || 'Electronic City Phase 1, Bangalore · Okhla Industrial Area, Delhi NCR · Mumbai, India',
   support_sla: settings.support_sla || '24–48h Hardware Standby Replacement SLA (Subject to SLA Terms)',
-  google_maps_embed_url: settings.google_maps_embed_url || '',
+  google_maps_embed_url: isSafeMapsEmbedUrl(settings.google_maps_embed_url) ? (settings.google_maps_embed_url || '') : '',
   grievance_officer: settings.grievance_officer || {
     name: 'Statutory Grievance Officer [PLACEHOLDER]',
     designation: 'Head of Legal & Enterprise Compliance',
@@ -57,54 +110,106 @@ const extractPublicSettings = (settings) => ({
   settings_version: settings.settings_version || 1
 });
 
-// @desc    Get public sanitized company settings (Cached 60s)
+const getPublicSettingsPayload = async () => {
+  const key = buildCacheKey('settings', { scope: 'public' });
+  return appCache.getOrLoad(
+    key,
+    async () => {
+      let settings = await SiteSettings.findOne().lean();
+      if (!settings) {
+        const created = await SiteSettings.create({});
+        settings = created.toObject();
+      }
+      return extractPublicSettings(settings);
+    },
+    { ttlMs: 60_000, swrMs: 120_000 }
+  );
+};
+
+// @desc    Get public sanitized company settings (Singleflight + SWR cached)
 // @route   GET /api/settings/public
 // @access  Public
 export const getPublicSettings = async (req, res, next) => {
   try {
-    const now = Date.now();
-    if (publicSettingsCache && now < cacheExpiryTime) {
-      return res.status(200).json({ success: true, settings: publicSettingsCache, cached: true });
-    }
-
-    let settings = await SiteSettings.findOne();
-    if (!settings) {
-      settings = await SiteSettings.create({});
-    }
-
-    const publicSafe = extractPublicSettings(settings);
-    publicSettingsCache = publicSafe;
-    cacheExpiryTime = now + 60 * 1000; // 60 seconds TTL
-
-    res.status(200).json({ success: true, settings: publicSafe, cached: false });
+    const publicSafe = await getPublicSettingsPayload();
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.status(200).json({ success: true, settings: publicSafe });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Get full settings (Backward-compatible & Admin)
+// @desc    Get remittance bank instructions for signed-in PO invoice customers
+// @route   GET /api/settings/remittance
+// @access  Private (Authenticated users)
+export const getRemittanceDetails = async (req, res, next) => {
+  try {
+    const settings = await SiteSettings.findOne().lean();
+    res.set('Cache-Control', 'private, no-store');
+    res.status(200).json({
+      success: true,
+      remittance: {
+        brand_name: settings?.brand_name || 'Demo Infotech',
+        legal_name: settings?.legal_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
+        gst_number: settings?.gst_number || '',
+        bank_details: settings?.bank_details || {}
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get settings (Full + audit logs for Admin; sanitized public fields for anonymous/non-admin on /api/settings)
 // @route   GET /api/settings or GET /api/admin/settings
-// @access  Public (basic compatibility) or Admin (with audit history)
+// @access  Admin for /api/admin/settings; sanitized public fallback on /api/settings
 export const getSettings = async (req, res, next) => {
   try {
+    const isAdminRoute = req.baseUrl && req.baseUrl.includes('/admin');
+    const isAdmin = Boolean(req.user && req.user.role === 'admin');
+
+    if (isAdminRoute && !isAdmin) {
+      return res.status(req.user ? 403 : 401).json({
+        success: false,
+        message: req.user
+          ? 'Forbidden. Admin privileges required.'
+          : 'Access denied. Authentication required.'
+      });
+    }
+
+    if (!isAdmin) {
+      const publicSafe = await getPublicSettingsPayload();
+      return res.status(200).json({
+        success: true,
+        settings: publicSafe
+      });
+    }
+
     let settings = await SiteSettings.findOne();
     if (!settings) {
       settings = await SiteSettings.create({});
     }
 
-    // If caller is authenticated admin, include recent audit logs
-    let recentAudits = [];
-    if (req.user && req.user.role === 'admin') {
-      recentAudits = await SettingsAuditLog.find()
-        .sort({ createdAt: -1 })
-        .limit(10)
-        .lean();
-    }
+    const recentAudits = await SettingsAuditLog.find()
+      .populate('modified_by', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(15)
+      .lean();
 
+    const formattedAudits = recentAudits.map((log) => ({
+      ...log,
+      action: log.user_agent === 'One-Click Admin Revert' ? 'Reverted' : 'Updated',
+      changed_by_name: log.modified_by?.name || log.user_email || 'Administrator',
+      changed_by_email: log.user_email || log.modified_by?.email || '',
+      changed_fields: Object.keys(log.updated_values || {})
+    }));
+
+    res.set('Cache-Control', 'private, no-store');
     res.status(200).json({
       success: true,
       settings,
-      auditHistory: recentAudits
+      auditHistory: formattedAudits,
+      auditLogs: formattedAudits
     });
   } catch (error) {
     next(error);
@@ -114,6 +219,26 @@ export const getSettings = async (req, res, next) => {
 // Validation patterns for Indian corporate compliance
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const CIN_REGEX = /^[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/;
+
+const validateSettingsUrls = (updates) => {
+  const urlFields = ['logo_url', 'favicon_url', 'website_url', 'signature_url', 'company_seal_url'];
+  for (const field of urlFields) {
+    if (updates[field] !== undefined && !isSafeHttpUrl(updates[field], { allowRelative: field === 'logo_url' || field === 'favicon_url' })) {
+      return `Invalid URL supplied for ${field}. Only HTTP/HTTPS URLs are permitted.`;
+    }
+  }
+  if (updates.google_maps_embed_url !== undefined && !isSafeMapsEmbedUrl(updates.google_maps_embed_url)) {
+    return 'Invalid Google Maps embed URL. Only https://www.google.com/maps or https://maps.google.com embed URLs are permitted.';
+  }
+  if (updates.social_links && typeof updates.social_links === 'object') {
+    for (const [network, link] of Object.entries(updates.social_links)) {
+      if (link && !isSafeHttpUrl(link)) {
+        return `Invalid URL for social_links.${network}. Only HTTP/HTTPS URLs are permitted.`;
+      }
+    }
+  }
+  return null;
+};
 
 // @desc    Update settings with validation and audit logging
 // @route   PUT /api/settings or PUT /api/admin/settings
@@ -126,10 +251,15 @@ export const updateSettings = async (req, res, next) => {
     }
 
     const previousSnapshot = settings.toObject();
-    const updates = req.body || {};
+    const updates = pickAllowedFields(req.body, SETTINGS_ALLOWED_FIELDS);
+
+    const urlValidationError = validateSettingsUrls(updates);
+    if (urlValidationError) {
+      return res.status(400).json({ success: false, message: urlValidationError });
+    }
 
     // 1. Validation: GSTIN format (if real value provided, not placeholder)
-    if (updates.gst_number && !updates.gst_number.includes('[PLACEHOLDER]')) {
+    if (typeof updates.gst_number === 'string' && updates.gst_number && !updates.gst_number.includes('[PLACEHOLDER]')) {
       const cleanGst = updates.gst_number.trim().toUpperCase();
       if (!GSTIN_REGEX.test(cleanGst)) {
         return res.status(400).json({
@@ -141,7 +271,7 @@ export const updateSettings = async (req, res, next) => {
     }
 
     // 2. Validation: CIN format (if real value provided, not placeholder)
-    if (updates.cin_number && !updates.cin_number.includes('[PLACEHOLDER]')) {
+    if (typeof updates.cin_number === 'string' && updates.cin_number && !updates.cin_number.includes('[PLACEHOLDER]')) {
       const cleanCin = updates.cin_number.trim().toUpperCase();
       if (!CIN_REGEX.test(cleanCin)) {
         return res.status(400).json({
@@ -173,53 +303,8 @@ export const updateSettings = async (req, res, next) => {
       settings.legal_last_updated = new Date();
     }
 
-    // Apply allowed updates
-    const allowedFields = [
-      'brand_name',
-      'brand_name_short',
-      'company_name',
-      'tagline',
-      'tm_symbol',
-      'is_tm_registered_confirmed',
-      'logo_url',
-      'favicon_url',
-      'website_url',
-      'legal_name',
-      'cin_number',
-      'gst_number',
-      'registered_address',
-      'operations_address',
-      'address',
-      'jurisdiction_city',
-      'iso_cert_number',
-      'epr_registration_number',
-      'phone',
-      'whatsapp',
-      'email',
-      'support_email',
-      'procurement_email',
-      'business_hours',
-      'warehouse_locations',
-      'support_sla',
-      'google_maps_embed_url',
-      'grievance_officer',
-      'third_party_disclaimer',
-      'signatory_name',
-      'signatory_designation',
-      'signature_url',
-      'company_seal_url',
-      'invoice_prefix',
-      'category_gst_rates',
-      'default_gst_rate',
-      'bank_details',
-      'social_links',
-      'legal_version'
-    ];
-
-    allowedFields.forEach((field) => {
-      if (updates[field] !== undefined) {
-        settings[field] = updates[field];
-      }
+    Object.entries(updates).forEach(([field, value]) => {
+      settings[field] = value;
     });
 
     // Sync company_name with brand_name if brand_name updated
@@ -233,7 +318,6 @@ export const updateSettings = async (req, res, next) => {
 
     await settings.save();
 
-    // Write audit log if user context exists
     if (req.user && req.user._id) {
       await SettingsAuditLog.create({
         modified_by: req.user._id,
@@ -241,13 +325,12 @@ export const updateSettings = async (req, res, next) => {
         previous_values: previousSnapshot,
         updated_values: updates,
         version_number: newVersion,
-        ip_address: req.ip || req.headers['x-forwarded-for'] || '',
-        user_agent: req.headers['user-agent'] || ''
+        ip_address: resolveClientIp(req),
+        user_agent: sanitizeString(req.headers['user-agent'], 300)
       });
     }
 
-    // Invalidate public cache
-    invalidatePublicSettingsCache();
+    invalidateSettingsCaches();
 
     res.status(200).json({
       success: true,
@@ -278,13 +361,10 @@ export const revertSettings = async (req, res, next) => {
     }
 
     const currentSnapshot = settings.toObject();
-    const restoreData = latestAudit.previous_values;
+    const restoreData = pickAllowedFields(latestAudit.previous_values, SETTINGS_ALLOWED_FIELDS);
 
-    // Apply restored fields
-    Object.keys(restoreData).forEach((k) => {
-      if (k !== '_id' && k !== '__v' && k !== 'createdAt' && k !== 'updatedAt') {
-        settings[k] = restoreData[k];
-      }
+    Object.entries(restoreData).forEach(([k, v]) => {
+      settings[k] = v;
     });
 
     const newVersion = (settings.settings_version || 1) + 1;
@@ -292,7 +372,6 @@ export const revertSettings = async (req, res, next) => {
     settings.legal_last_updated = new Date();
     await settings.save();
 
-    // Log the revert action
     if (req.user && req.user._id) {
       await SettingsAuditLog.create({
         modified_by: req.user._id,
@@ -300,12 +379,12 @@ export const revertSettings = async (req, res, next) => {
         previous_values: currentSnapshot,
         updated_values: restoreData,
         version_number: newVersion,
-        ip_address: req.ip || '',
+        ip_address: resolveClientIp(req),
         user_agent: 'One-Click Admin Revert'
       });
     }
 
-    invalidatePublicSettingsCache();
+    invalidateSettingsCaches();
 
     res.status(200).json({
       success: true,
@@ -320,7 +399,8 @@ export const revertSettings = async (req, res, next) => {
 // Delivery Zones
 export const getDeliveryZones = async (req, res, next) => {
   try {
-    const zones = await DeliveryZone.find({ is_active: true }).sort({ delivery_charge: 1 });
+    const zones = await getCachedActiveDeliveryZones();
+    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
     res.status(200).json({ success: true, count: zones.length, zones });
   } catch (error) {
     next(error);
@@ -329,21 +409,32 @@ export const getDeliveryZones = async (req, res, next) => {
 
 export const checkPincodeDelivery = async (req, res, next) => {
   try {
-    const { pincode } = req.params;
-    if (!pincode) {
-      return res.status(400).json({ success: false, message: 'Pincode is required' });
+    const rawPin = typeof req.params.pincode === 'string' ? req.params.pincode.trim() : '';
+    if (!/^\d{4,10}$/.test(rawPin)) {
+      return res.status(400).json({ success: false, message: 'Valid numeric pincode is required.' });
     }
 
-    const zone = await DeliveryZone.findOne({
-      pincodes: pincode,
-      is_active: true
-    });
+    const activeZones = await getCachedActiveDeliveryZones();
 
-    if (!zone) {
+    // Match longest matching pincode prefix against DeliveryZone.pincode_prefixes
+    let bestZone = null;
+    let bestPrefixLen = -1;
+    for (const z of activeZones) {
+      if (!Array.isArray(z.pincode_prefixes)) continue;
+      for (const prefix of z.pincode_prefixes) {
+        const cleanPrefix = String(prefix || '').trim();
+        if (cleanPrefix && rawPin.startsWith(cleanPrefix) && cleanPrefix.length > bestPrefixLen) {
+          bestZone = z;
+          bestPrefixLen = cleanPrefix.length;
+        }
+      }
+    }
+
+    if (!bestZone) {
       return res.status(200).json({
         success: true,
         serviceable: false,
-        message: `Pincode ${pincode} is currently served via Pan-India Carrier Surface Dispatch (5-7 business days). Contact desk for dedicated delivery.`
+        message: `Pincode ${rawPin} is served via Pan-India Carrier Surface Dispatch (5-7 business days). Contact desk for dedicated delivery.`
       });
     }
 
@@ -351,12 +442,14 @@ export const checkPincodeDelivery = async (req, res, next) => {
       success: true,
       serviceable: true,
       zone: {
-        city: zone.city,
-        state: zone.state,
-        delivery_days: zone.delivery_days,
-        shipping_charge: zone.shipping_charge,
-        is_free_shipping: zone.is_free_shipping,
-        cod_available: zone.cod_available
+        zone_name: bestZone.zone_name,
+        cities: bestZone.cities,
+        states: bestZone.states,
+        estimated_days: bestZone.estimated_days,
+        delivery_charge: bestZone.delivery_charge,
+        // Backward-friendly keys mapped accurately from schema fields
+        delivery_days: bestZone.estimated_days,
+        shipping_charge: bestZone.delivery_charge
       }
     });
   } catch (error) {
@@ -365,15 +458,31 @@ export const checkPincodeDelivery = async (req, res, next) => {
 };
 
 const sanitizeZoneBody = (body) => {
-  const data = { ...body };
+  const data = pickAllowedFields(body, DELIVERY_ZONE_FIELDS);
+  if (typeof data.zone_name === 'string') {
+    data.zone_name = sanitizeString(data.zone_name, 100);
+  }
+  if (typeof data.estimated_days === 'string') {
+    data.estimated_days = sanitizeString(data.estimated_days, 80);
+  }
+  if (data.delivery_charge !== undefined) {
+    const num = Number(data.delivery_charge);
+    data.delivery_charge = Number.isFinite(num) && num >= 0 ? num : 0;
+  }
   if (typeof data.cities === 'string') {
-    data.cities = data.cities.split(',').map((c) => c.trim()).filter(Boolean);
+    data.cities = data.cities.split(',').map((c) => sanitizeString(c, 80)).filter(Boolean);
+  } else if (Array.isArray(data.cities)) {
+    data.cities = data.cities.map((c) => sanitizeString(c, 80)).filter(Boolean);
   }
   if (typeof data.states === 'string') {
-    data.states = data.states.split(',').map((s) => s.trim()).filter(Boolean);
+    data.states = data.states.split(',').map((s) => sanitizeString(s, 80)).filter(Boolean);
+  } else if (Array.isArray(data.states)) {
+    data.states = data.states.map((s) => sanitizeString(s, 80)).filter(Boolean);
   }
   if (typeof data.pincode_prefixes === 'string') {
-    data.pincode_prefixes = data.pincode_prefixes.split(',').map((p) => p.trim()).filter(Boolean);
+    data.pincode_prefixes = data.pincode_prefixes.split(',').map((p) => sanitizeString(p, 16)).filter(Boolean);
+  } else if (Array.isArray(data.pincode_prefixes)) {
+    data.pincode_prefixes = data.pincode_prefixes.map((p) => sanitizeString(p, 16)).filter(Boolean);
   }
   return data;
 };
@@ -381,6 +490,7 @@ const sanitizeZoneBody = (body) => {
 export const addDeliveryZone = async (req, res, next) => {
   try {
     const zone = await DeliveryZone.create(sanitizeZoneBody(req.body));
+    invalidateDeliveryCaches();
     res.status(201).json({ success: true, zone });
   } catch (error) {
     next(error);
@@ -389,10 +499,18 @@ export const addDeliveryZone = async (req, res, next) => {
 
 export const updateDeliveryZone = async (req, res, next) => {
   try {
-    const zone = await DeliveryZone.findByIdAndUpdate(req.params.id, sanitizeZoneBody(req.body), { new: true, runValidators: true });
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid delivery zone identifier' });
+    }
+    const zone = await DeliveryZone.findByIdAndUpdate(
+      req.params.id,
+      sanitizeZoneBody(req.body),
+      { new: true, runValidators: true }
+    );
     if (!zone) {
       return res.status(404).json({ success: false, message: 'Delivery zone not found' });
     }
+    invalidateDeliveryCaches();
     res.status(200).json({ success: true, zone });
   } catch (error) {
     next(error);
@@ -401,10 +519,14 @@ export const updateDeliveryZone = async (req, res, next) => {
 
 export const deleteDeliveryZone = async (req, res, next) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid delivery zone identifier' });
+    }
     const zone = await DeliveryZone.findByIdAndDelete(req.params.id);
     if (!zone) {
       return res.status(404).json({ success: false, message: 'Delivery zone not found' });
     }
+    invalidateDeliveryCaches();
     res.status(200).json({ success: true, message: 'Delivery zone removed' });
   } catch (error) {
     next(error);

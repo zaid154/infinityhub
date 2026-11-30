@@ -27,11 +27,15 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [prevPath, setPrevPath] = useState(location.pathname);
 
-  // Close sidebar drawer on route change
-  useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
+  // Close sidebar drawer cleanly when route changes without setState-in-effect warnings
+  if (location.pathname !== prevPath) {
+    setPrevPath(location.pathname);
+    if (sidebarOpen) {
+      setSidebarOpen(false);
+    }
+  }
 
   // Close sidebar on Escape key
   useEffect(() => {

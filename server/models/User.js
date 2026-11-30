@@ -86,6 +86,14 @@ const userSchema = new mongoose.Schema(
       city: { type: String, default: '' },
       state: { type: String, default: '' },
       pincode: { type: String, default: '' }
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null
     }
   },
   {
@@ -93,9 +101,19 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-// Hash password before save
+userSchema.index({ role: 1, createdAt: -1 });
+userSchema.index({ is_blocked: 1, role: 1 });
+
+// Hash password before save (skip when caller intentionally transfers a verified pre-hashed secret)
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
+  if (!this.isNew) {
+    this.tokenVersion = (this.tokenVersion || 0) + 1;
+    this.passwordChangedAt = new Date();
+  }
+  if (this.$locals && this.$locals.passwordPreHashed) {
+    return next();
+  }
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
   next();

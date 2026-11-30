@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 
 const rentalSchema = new mongoose.Schema(
   {
@@ -87,12 +88,16 @@ const rentalSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Auto-generate formal rental agreement number before save
+rentalSchema.index({ user: 1, createdAt: -1 });
+rentalSchema.index({ status: 1, createdAt: -1 });
+rentalSchema.index({ product: 1, status: 1 });
+
+// Auto-generate high-entropy formal rental agreement number before save
 rentalSchema.pre('save', async function (next) {
   if (!this.agreement_number) {
     const year = new Date().getFullYear();
-    const random = Math.floor(1000 + Math.random() * 9000);
-    this.agreement_number = `RNT-${year}-${random}`;
+    const suffix = crypto.randomBytes(4).toString('hex').toUpperCase();
+    this.agreement_number = `RNT-${year}-${suffix}`;
   }
   next();
 });

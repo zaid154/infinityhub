@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ShieldCheck, ShoppingBag, Repeat, Check } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { AppleSpotlightCard } from '../animations';
-import api from '../services/api';
+import { cachedGet } from '../services/api';
 import { getSafeImageUrl } from '../utils/imageHelper';
 import toast from 'react-hot-toast';
 
@@ -15,20 +15,21 @@ export default function BestSellersSection({ onOpenRFQ }) {
   useEffect(() => {
     const fetchBestSellers = async () => {
       try {
-        // Query database for hot deals or featured products
-        let res = await api.get('/products', {
-          params: { is_hot_deal: true, limit: 5 }
-        });
+        // Use dedicated singleflight/SWR featured endpoint first, falling back to shared Home catalog payload
+        const featRes = await cachedGet('/products/featured/list', {}, 20_000);
+        const hotDeals = featRes.data?.hotDeals || [];
+        const featured = featRes.data?.featured || [];
 
-        if (!res.data.success || !res.data.products || res.data.products.length < 3) {
-          // Fallback to top featured products if hot deals count is small
-          res = await api.get('/products', {
-            params: { sort: 'featured', limit: 5 }
-          });
+        let picks = hotDeals.length >= 3 ? hotDeals.slice(0, 5) : featured.slice(0, 5);
+        if (picks.length < 3) {
+          const catalogRes = await cachedGet('/products', { params: { limit: 50 } }, 20_000);
+          if (catalogRes.data?.success && Array.isArray(catalogRes.data.products)) {
+            picks = catalogRes.data.products.slice(0, 5);
+          }
         }
 
-        if (res.data.success && res.data.products?.length > 0) {
-          setBestSellers(res.data.products);
+        if (picks.length > 0) {
+          setBestSellers(picks);
         }
       } catch (err) {
         console.error('[BestSellersSection] Live hardware fetch error:', err);

@@ -1,13 +1,14 @@
 import cloudinary from '../config/cloudinary.js';
+import { detectMediaSignature } from '../middleware/upload.js';
 
-// Helper to upload a buffer stream to Cloudinary (Images and Videos)
-const uploadStreamToCloudinary = (fileBuffer, folder, mimetype) => {
-  const isVideo = mimetype && (mimetype.startsWith('video') || mimetype.includes('mp4') || mimetype.includes('quicktime') || mimetype.includes('webm'));
+// Helper to upload a validated buffer stream to Cloudinary (Images and Videos)
+const uploadStreamToCloudinary = (fileBuffer, folder, resourceKind) => {
+  const isVideo = resourceKind === 'video';
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         folder: folder || process.env.CLOUDINARY_FOLDER || 'technova-hardware',
-        resource_type: isVideo ? 'video' : 'auto'
+        resource_type: isVideo ? 'video' : 'image'
       },
       (error, result) => {
         if (error) return reject(error);
@@ -41,8 +42,34 @@ export const uploadImages = async (req, res, next) => {
       });
     }
 
-    const uploadPromises = files.map((file) =>
-      uploadStreamToCloudinary(file.buffer, process.env.CLOUDINARY_FOLDER, file.mimetype)
+    // Verify file content via magic-byte inspection before streaming externally
+    const verifiedFiles = [];
+    for (const file of files) {
+      const check = detectMediaSignature(file.buffer);
+      if (!check.valid) {
+        return res.status(400).json({
+          success: false,
+          message: `File "${file.originalname}" rejected: ${check.reason}.`
+        });
+      }
+      const declaredIsVideo = typeof file.mimetype === 'string' && file.mimetype.toLowerCase().startsWith('video/');
+      if (declaredIsVideo && check.kind !== 'video') {
+        return res.status(400).json({
+          success: false,
+          message: `File "${file.originalname}" content does not match declared video MIME type.`
+        });
+      }
+      if (!declaredIsVideo && check.kind !== 'image') {
+        return res.status(400).json({
+          success: false,
+          message: `File "${file.originalname}" content does not match declared image MIME type.`
+        });
+      }
+      verifiedFiles.push({ file, kind: check.kind });
+    }
+
+    const uploadPromises = verifiedFiles.map(({ file, kind }) =>
+      uploadStreamToCloudinary(file.buffer, process.env.CLOUDINARY_FOLDER, kind)
     );
 
     const uploadedResults = await Promise.all(uploadPromises);
@@ -54,7 +81,7 @@ export const uploadImages = async (req, res, next) => {
       media: uploadedResults
     });
   } catch (error) {
-    console.error('[Cloudinary Upload Error]', error);
+    console.error('[Cloudinary Upload Error]', error?.message || error);
     next(error);
   }
 };
@@ -64,12 +91,18 @@ export const uploadImages = async (req, res, next) => {
 // @access  Admin only
 export const deleteImage = async (req, res, next) => {
   try {
-    const { public_id } = req.body;
-    if (!public_id) {
-      return res.status(400).json({ success: false, message: 'public_id is required' });
+    const { public_id } = req.body || {};
+    if (
+      typeof public_id !== 'string' ||
+      !public_id.trim() ||
+      public_id.length > 200 ||
+      public_id.includes('..') ||
+      !/^[a-zA-Z0-9_][a-zA-Z0-9_\-/]*$/.test(public_id.trim())
+    ) {
+      return res.status(400).json({ success: false, message: 'A valid Cloudinary public_id is required' });
     }
 
-    const result = await cloudinary.uploader.destroy(public_id);
+    const result = await cloudinary.uploader.destroy(public_id.trim());
     res.status(200).json({
       success: true,
       result

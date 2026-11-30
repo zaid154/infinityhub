@@ -35,66 +35,95 @@ export function checkDisposableEmail(req, res, next) {
 }
 
 /**
- * In-memory sliding window IP Rate Limiter for sensitive endpoints like OTP dispatch
- * Default: 10 requests per 60 minutes per client IP
+ * Resolve trusted client IP via Express (honors configured `trust proxy` depth).
  */
-const ipRequestHistory = new Map();
+export const resolveClientIp = (req) => {
+  const ip = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown-ip';
+  return String(ip).split(',')[0].trim();
+};
 
-export function createIpRateLimiter({ windowMs = 60 * 60 * 1000, maxRequests = 10 } = {}) {
-  // Periodically clean up stale records every 15 minutes
+/**
+ * Bounded in-memory sliding window IP Rate Limiter for sensitive endpoints.
+ * Limits distinct tracked IPs to prevent unbounded memory growth.
+ */
+export function createIpRateLimiter({
+  windowMs = 60 * 60 * 1000,
+  maxRequests = 10,
+  maxTrackedIps = 10_000,
+  message
+} = {}) {
+  const ipRequestHistory = new Map();
+
   setInterval(() => {
     const now = Date.now();
     for (const [ip, timestamps] of ipRequestHistory.entries()) {
-      const active = timestamps.filter(t => now - t < windowMs);
+      const active = timestamps.filter((t) => now - t < windowMs);
       if (active.length === 0) {
         ipRequestHistory.delete(ip);
       } else {
         ipRequestHistory.set(ip, active);
       }
     }
-  }, 15 * 60 * 1000).unref();
+  }, Math.min(windowMs, 15 * 60 * 1000)).unref();
 
   return function (req, res, next) {
-    const clientIp = (
-      req.headers['x-forwarded-for'] ||
-      req.headers['cf-connecting-ip'] ||
-      req.connection?.remoteAddress ||
-      req.socket?.remoteAddress ||
-      'unknown-ip'
-    ).toString().split(',')[0].trim();
-
+    const clientIp = resolveClientIp(req);
     const now = Date.now();
-    const timestamps = (ipRequestHistory.get(clientIp) || []).filter(t => now - t < windowMs);
+    const timestamps = (ipRequestHistory.get(clientIp) || []).filter((t) => now - t < windowMs);
 
     if (timestamps.length >= maxRequests) {
       const oldest = timestamps[0];
-      const retryAfterSec = Math.ceil((windowMs - (now - oldest)) / 1000);
+      const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+      res.set('Retry-After', String(retryAfterSec));
       return res.status(429).json({
         success: false,
-        error: `Too many verification requests from this network. Please wait ${Math.ceil(retryAfterSec / 60)} minutes before trying again.`
+        message: message || `Too many requests from this network. Please wait ${Math.ceil(retryAfterSec / 60)} minute(s) before trying again.`,
+        error: message || `Too many requests from this network. Please wait ${Math.ceil(retryAfterSec / 60)} minute(s) before trying again.`
       });
     }
 
     timestamps.push(now);
+    if (ipRequestHistory.has(clientIp)) {
+      ipRequestHistory.delete(clientIp);
+    } else if (ipRequestHistory.size >= maxTrackedIps) {
+      const oldestIp = ipRequestHistory.keys().next().value;
+      if (oldestIp !== undefined) ipRequestHistory.delete(oldestIp);
+    }
     ipRequestHistory.set(clientIp, timestamps);
     next();
   };
 }
 
 /**
- * Compute HMAC-SHA256 hash using the server pepper secret.
- * Prevents rainbow-table cracking of 6-digit OTPs even if the DB is compromised.
+ * Compute HMAC-SHA256 hash using the configured server pepper secret.
  */
 export function hashWithPepper(data) {
-  const pepper = process.env.OTP_SECRET || process.env.JWT_SECRET || 'demoinfotech_pepper_secret_2026_x9k2';
+  const pepper = process.env.OTP_SECRET || process.env.JWT_SECRET;
+  if (!pepper || !pepper.trim() || pepper === 'demoinfotech_pepper_secret_2026_x9k2') {
+    throw new Error('Server configuration error: OTP_SECRET or JWT_SECRET must be set.');
+  }
   return crypto.createHmac('sha256', pepper).update(String(data)).digest('hex');
 }
 
 /**
- * Generate a 6-digit numeric OTP code
+ * Constant-time comparison helper for fixed-length hex digests.
+ */
+export function safeDigestEquals(hexA, hexB) {
+  if (typeof hexA !== 'string' || typeof hexB !== 'string' || hexA.length !== hexB.length || hexA.length === 0) {
+    return false;
+  }
+  try {
+    return crypto.timingSafeEqual(Buffer.from(hexA, 'utf8'), Buffer.from(hexB, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cryptographically secure 6-digit numeric OTP code (CSPRNG).
  */
 export function generateOtp() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 }
 
 /**

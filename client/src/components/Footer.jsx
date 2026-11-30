@@ -7,6 +7,7 @@ import api from '../services/api';
 import BrandLogo from './BrandLogo';
 import { useCompany } from '../context/SettingsContext';
 import { AnimatedCheck } from '../animations';
+import { sanitizeSafeUrl } from '../utils/imageHelper';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -98,8 +99,8 @@ export default function Footer() {
     '@type': 'Organization',
     name: brandName,
     legalName: legalName,
-    url: company?.website_url || 'http://localhost:5173',
-    logo: company?.logo_url || 'http://localhost:5173/server.svg',
+    url: sanitizeSafeUrl(company?.website_url, { allowRelative: false, fallback: 'http://localhost:5173' }),
+    logo: sanitizeSafeUrl(company?.logo_url, { allowRelative: true, fallback: 'http://localhost:5173/server.svg' }),
     contactPoint: [
       {
         '@type': 'ContactPoint',

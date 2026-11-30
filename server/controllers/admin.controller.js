@@ -5,6 +5,7 @@ import Rental from '../models/Rental.js';
 import User from '../models/User.js';
 import BuybackRequest from '../models/BuybackRequest.js';
 import CustomerDemand from '../models/CustomerDemand.js';
+import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
 
 export const getDashboardAnalytics = async (req, res, next) => {
   try {
@@ -77,27 +78,47 @@ export const getDashboardAnalytics = async (req, res, next) => {
 
 export const getCustomers = async (req, res, next) => {
   try {
-    const customers = await User.find({ role: 'customer' })
-      .select('-password')
-      .sort({ createdAt: -1 });
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
 
-    // Enrich with corporate commercial counts (orders & rentals)
-    const enrichedCustomers = await Promise.all(
-      customers.map(async (c) => {
-        const [ordersCount, rentalsCount] = await Promise.all([
-          Order.countDocuments({ user: c._id }),
-          Rental.countDocuments({ user: c._id })
-        ]);
-        const obj = c.toObject();
-        obj.orders_count = ordersCount;
-        obj.rentals_count = rentalsCount;
-        return obj;
-      })
-    );
+    const [total, customers] = await Promise.all([
+      User.countDocuments({ role: 'customer' }),
+      User.find({ role: 'customer' })
+        .select('-password -verification_token -reset_token -reset_token_expiry')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+    ]);
+
+    const customerIds = customers.map((c) => c._id);
+    const [orderCounts, rentalCounts] = customerIds.length
+      ? await Promise.all([
+          Order.aggregate([
+            { $match: { user: { $in: customerIds } } },
+            { $group: { _id: '$user', count: { $sum: 1 } } }
+          ]),
+          Rental.aggregate([
+            { $match: { user: { $in: customerIds } } },
+            { $group: { _id: '$user', count: { $sum: 1 } } }
+          ])
+        ])
+      : [[], []];
+
+    const orderCountMap = new Map(orderCounts.map((o) => [String(o._id), o.count]));
+    const rentalCountMap = new Map(rentalCounts.map((r) => [String(r._id), r.count]));
+
+    const enrichedCustomers = customers.map((c) => ({
+      ...c,
+      orders_count: orderCountMap.get(String(c._id)) || 0,
+      rentals_count: rentalCountMap.get(String(c._id)) || 0
+    }));
 
     res.status(200).json({
       success: true,
       count: enrichedCustomers.length,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
       customers: enrichedCustomers
     });
   } catch (error) {
@@ -108,6 +129,10 @@ export const getCustomers = async (req, res, next) => {
 export const toggleBlockCustomer = async (req, res, next) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid customer identifier' });
+    }
+
     const { is_blocked, block_reason } = req.body;
 
     const user = await User.findById(id);
@@ -121,9 +146,15 @@ export const toggleBlockCustomer = async (req, res, next) => {
 
     user.is_blocked = typeof is_blocked === 'boolean' ? is_blocked : !user.is_blocked;
     if (block_reason !== undefined) {
-      user.block_reason = user.is_blocked ? (block_reason || 'Administrative policy violation') : '';
+      user.block_reason = user.is_blocked
+        ? sanitizeString(block_reason, 300) || 'Administrative policy violation'
+        : '';
     } else if (!user.is_blocked) {
       user.block_reason = '';
+    }
+
+    if (user.is_blocked) {
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
     }
 
     await user.save();

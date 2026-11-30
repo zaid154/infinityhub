@@ -1,4 +1,7 @@
 import BuybackRequest from '../models/BuybackRequest.js';
+import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
+
+const VALID_BUYBACK_STATUSES = new Set(['new', 'inspected', 'quoted', 'accepted', 'picked_up', 'closed']);
 
 export const createBuybackRequest = async (req, res, next) => {
   try {
@@ -11,24 +14,31 @@ export const createBuybackRequest = async (req, res, next) => {
       approx_quantity,
       city,
       description
-    } = req.body;
+    } = req.body || {};
 
-    if (!company_name || !contact_person || !phone) {
+    const cleanCompany = sanitizeString(company_name, 120);
+    const cleanContact = sanitizeString(contact_person, 100);
+    const cleanPhone = sanitizeString(phone, 25);
+
+    if (!cleanCompany || !cleanContact || !cleanPhone) {
       return res.status(400).json({
         success: false,
         message: 'Company name, contact person, and phone number are required.'
       });
     }
 
+    const parsedQty = Number(approx_quantity);
+    const safeQty = Number.isFinite(parsedQty) && parsedQty >= 1 ? Math.min(Math.round(parsedQty), 100_000) : 10;
+
     const buyback = await BuybackRequest.create({
-      company_name,
-      contact_person,
-      phone,
-      email: email || '',
-      asset_type: asset_type || 'Used Laptops / Desktops',
-      approx_quantity: Number(approx_quantity) || 10,
-      city: city || '',
-      description: description || '',
+      company_name: cleanCompany,
+      contact_person: cleanContact,
+      phone: cleanPhone,
+      email: sanitizeString(email, 150),
+      asset_type: sanitizeString(asset_type, 100) || 'Used Laptops / Desktops',
+      approx_quantity: safeQty,
+      city: sanitizeString(city, 80),
+      description: sanitizeString(description, 2000),
       status: 'new'
     });
 
@@ -44,16 +54,15 @@ export const createBuybackRequest = async (req, res, next) => {
 
 export const getBuybackRequests = async (req, res, next) => {
   try {
-    const { status, page = 1, limit = 20 } = req.query;
+    const { status } = req.query;
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
     const query = {};
-    if (status && status !== 'all') {
+    if (status && status !== 'all' && VALID_BUYBACK_STATUSES.has(String(status))) {
       query.status = status;
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-
     const [requests, total] = await Promise.all([
-      BuybackRequest.find(query).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)),
+      BuybackRequest.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
       BuybackRequest.countDocuments(query)
     ]);
 
@@ -61,8 +70,8 @@ export const getBuybackRequests = async (req, res, next) => {
       success: true,
       count: requests.length,
       total,
-      page: Number(page),
-      totalPages: Math.ceil(total / Number(limit)),
+      page,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       requests
     });
   } catch (error) {
@@ -72,7 +81,21 @@ export const getBuybackRequests = async (req, res, next) => {
 
 export const updateBuybackRequest = async (req, res, next) => {
   try {
-    const { status, offered_price, admin_notes } = req.body;
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid buyback request identifier' });
+    }
+
+    const { status, offered_price, admin_notes } = req.body || {};
+    if (status && !VALID_BUYBACK_STATUSES.has(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid buyback status value' });
+    }
+    if (offered_price !== undefined) {
+      const priceNum = Number(offered_price);
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
+        return res.status(400).json({ success: false, message: 'Offered price must be non-negative.' });
+      }
+    }
+
     const item = await BuybackRequest.findById(req.params.id);
 
     if (!item) {
@@ -81,7 +104,7 @@ export const updateBuybackRequest = async (req, res, next) => {
 
     if (status) item.status = status;
     if (offered_price !== undefined) item.offered_price = Number(offered_price);
-    if (admin_notes !== undefined) item.admin_notes = admin_notes;
+    if (admin_notes !== undefined) item.admin_notes = sanitizeString(admin_notes, 1000);
 
     await item.save();
 

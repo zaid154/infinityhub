@@ -121,9 +121,9 @@ export default function AdminProductForm() {
     if (isEdit) {
       const fetchProduct = async () => {
         try {
-          const res = await api.get('/products');
+          const res = await api.get(`/products/${id}`);
           if (res.data.success) {
-            const found = res.data.products.find((p) => p._id === id);
+            const found = res.data.product;
             if (found) {
               setFormData({
                 title: found.title,

@@ -6,10 +6,16 @@ import {
   updateRentalStatus
 } from '../controllers/rental.controller.js';
 import { protect, adminOnly } from '../middleware/auth.js';
+import { createIpRateLimiter } from '../middleware/securityMiddleware.js';
 
 const router = express.Router();
+const rentalRateLimiter = createIpRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 25,
+  message: 'Too many rental lease requests. Please wait before trying again.'
+});
 
-router.post('/', protect, createRental);
+router.post('/', protect, rentalRateLimiter, createRental);
 router.get('/my-rentals', protect, getMyRentals);
 
 router.get('/', protect, adminOnly, getAllRentalsAdmin);

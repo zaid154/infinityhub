@@ -14,6 +14,7 @@ import api from '../services/api';
 import toast from 'react-hot-toast';
 import ThemeSelect from '../components/ThemeSelect';
 import { useCompany } from '../context/SettingsContext';
+import { sanitizeMapsEmbedUrl } from '../utils/imageHelper';
 
 export default function Contact() {
   const { company } = useCompany();
@@ -139,7 +140,10 @@ export default function Contact() {
           <div className="h-64 rounded-3xl overflow-hidden border border-[#D4A24C]/25 shadow-sm">
             <iframe
               title={`${brandName} Warehouse Location`}
-              src={company?.google_maps_embed_url || "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d224345.83923192776!2d77.06889754725782!3d28.52758200617607!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x390cfd5b347eb62d%3A0x37205b715389640!2sDelhi!5e0!3m2!1sen!2sin!4v1700000000000"}
+              src={sanitizeMapsEmbedUrl(
+                company?.google_maps_embed_url,
+                'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d224345.83923192776!2d77.06889754725782!3d28.52758200617607!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x390cfd5b347eb62d%3A0x37205b715389640!2sDelhi!5e0!3m2!1sen!2sin!4v1700000000000'
+              )}
               width="100%"
               height="100%"
               style={{ border: 0 }}

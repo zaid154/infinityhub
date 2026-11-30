@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getPublicSettings,
+  getRemittanceDetails,
   getSettings,
   updateSettings,
   revertSettings,
@@ -10,15 +11,18 @@ import {
   updateDeliveryZone,
   deleteDeliveryZone
 } from '../controllers/settings.controller.js';
-import { protect, adminOnly } from '../middleware/auth.js';
+import { protect, adminOnly, optionalAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// Public sanitized settings endpoint (Cached 60s)
+// Public sanitized settings endpoint (Singleflight + SWR cached)
 router.get('/public', getPublicSettings);
 
-// Full settings endpoint (Backward-compatibility & Admin)
-router.get('/', getSettings);
+// Authenticated PO remittance bank details endpoint (Private to signed-in users)
+router.get('/remittance', protect, getRemittanceDetails);
+
+// Full settings endpoint: sanitized for public callers; full + audit logs for Admin only
+router.get('/', optionalAuth, getSettings);
 
 // Admin-only modification endpoints
 router.put('/', protect, adminOnly, updateSettings);

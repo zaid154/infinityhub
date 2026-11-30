@@ -84,5 +84,9 @@ const paymentAuditLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+paymentAuditLogSchema.index({ createdAt: -1 });
+paymentAuditLogSchema.index({ order: 1, createdAt: -1 });
+paymentAuditLogSchema.index({ gateway_payment_id: 1 });
+
 const PaymentAuditLog = mongoose.model('PaymentAuditLog', paymentAuditLogSchema);
 export default PaymentAuditLog;

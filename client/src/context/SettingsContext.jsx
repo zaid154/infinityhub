@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import api from '../services/api';
+import { cachedGet } from '../services/api';
 import { FALLBACK_COMPANY_SETTINGS } from '../config/company';
 
 const SettingsContext = createContext({
@@ -19,8 +19,8 @@ export function SettingsProvider({ children }) {
 
   const fetchSettings = useCallback(async () => {
     try {
-      // Prefer cached public settings (safe for unauthenticated visitors)
-      const res = await api.get('/settings/public').catch(() => api.get('/settings'));
+      // Prefer cached public settings (singleflight deduplicated across components)
+      const res = await cachedGet('/settings/public', {}, 30_000).catch(() => cachedGet('/settings', {}, 30_000));
       if (res.data?.success && res.data?.settings) {
         setSettings((prev) => ({
           ...prev,

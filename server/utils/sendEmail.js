@@ -1,20 +1,36 @@
 import { sendTransactionalEmail } from '../config/mailer.js';
 import SiteSettings from '../models/SiteSettings.js';
+import { escapeHtml, isSafeHttpUrl } from '../middleware/validate.js';
+
+const cleanSubject = (value) => String(value || '').replace(/[\r\n]+/g, ' ').trim();
+const safeMailUrl = (url, fallback = 'https://infinityhub-pro.vercel.app') => {
+  return isSafeHttpUrl(url) && url ? url : fallback;
+};
 
 /**
  * Send 6-Digit OTP Email with embedded 1-Click Magic Link
  */
 export const sendOtpEmail = async (email, otp, type = 'register', magicLink = '', name = 'Valued Customer') => {
   const settings = await SiteSettings.findOne().catch(() => null);
-  const brandName = settings?.brand_name || 'Demo Infotech';
-  const tagline = settings?.tagline || 'Commercial IT Hardware & Rentals';
-  const supportPhone = settings?.phone || '+91 11 4123 4567';
-  const supportEmail = settings?.support_email || 'support@demoinfotech.in';
+  const rawBrand = settings?.brand_name || 'Demo Infotech';
+  const rawTagline = settings?.tagline || 'Commercial IT Hardware & Rentals';
+  const rawPhone = settings?.phone || '+91 11 4123 4567';
+  const rawSupportEmail = settings?.support_email || 'support@demoinfotech.in';
+
+  const brandName = escapeHtml(rawBrand);
+  const tagline = escapeHtml(rawTagline);
+  const supportPhone = escapeHtml(rawPhone);
+  const supportEmail = escapeHtml(rawSupportEmail);
+  const safeName = escapeHtml(name || 'Valued Customer');
+  const safeMagicHref = magicLink && isSafeHttpUrl(magicLink) ? escapeHtml(magicLink) : '';
+  const safeOtpText = String(otp).replace(/[^\dA-Za-z]/g, '');
 
   const isRegister = type === 'register';
-  const subject = isRegister
-    ? `Your Verification Code is ${otp} — ${brandName}`
-    : `Your Password Reset Code is ${otp} — ${brandName}`;
+  const subject = cleanSubject(
+    isRegister
+      ? `Your Verification Code is ${safeOtpText} — ${rawBrand}`
+      : `Your Password Reset Code is ${safeOtpText} — ${rawBrand}`
+  );
 
   const headerTitle = isRegister
     ? 'Corporate Account Verification'
@@ -29,9 +45,9 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
     : 'Reset Password in 1-Click →';
 
   // Format OTP digits with visible spacing
-  const formattedOtp = otp.toString().split('').join('&nbsp;&nbsp;');
+  const formattedOtp = safeOtpText.split('').map(escapeHtml).join('&nbsp;&nbsp;');
 
-  const text = `${headerTitle}\n\nHello ${name},\n\nYour 6-digit verification code is: ${otp}\n\nThis code will expire in 10 minutes.\n\nAlternatively, verify immediately using your 1-Click Magic Link:\n${magicLink}\n\nSupport: ${supportPhone} | ${supportEmail}\n${brandName} • ${tagline}`;
+  const text = `${headerTitle}\n\nHello ${name},\n\nYour 6-digit verification code is: ${safeOtpText}\n\nThis code will expire in 10 minutes.\n\nAlternatively, verify immediately using your 1-Click Magic Link:\n${magicLink}\n\nSupport: ${rawPhone} | ${rawSupportEmail}\n${rawBrand} • ${rawTagline}`;
 
   const html = `
     <!DOCTYPE html>
@@ -46,7 +62,7 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
           <!-- Corporate Brand Header -->
           <div style="background-color: #0D3B2A; padding: 32px 24px; text-align: center;">
             <div style="color: #D4A24C; font-size: 22px; font-weight: bold; letter-spacing: 1px; font-family: Georgia, serif;">
-              ★ ${brandName.toUpperCase()}
+              ★ ${escapeHtml(rawBrand.toUpperCase())}
             </div>
             <div style="color: rgba(250, 247, 242, 0.75); font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 4px;">
               Enterprise IT Procurement & Hardware Leasing
@@ -60,7 +76,7 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
             </div>
 
             <h2 style="color: #0D3B2A; font-size: 20px; font-weight: bold; margin: 0 0 12px 0; font-family: Georgia, serif;">
-              Hello ${name},
+              Hello ${safeName},
             </h2>
 
             <p style="color: #4A5568; font-size: 13.5px; line-height: 1.6; margin: 0 0 24px 0;">
@@ -80,13 +96,13 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
               </div>
             </div>
 
-            ${magicLink ? `
+            ${safeMagicHref ? `
             <!-- 1-CLICK MAGIC LINK BUTTON -->
             <div style="text-align: center; margin: 28px 0 20px 0;">
               <div style="color: #718096; font-size: 11.5px; margin-bottom: 12px;">
                 — OR VERIFY IN ONE CLICK —
               </div>
-              <a href="${magicLink}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 34px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; display: inline-block; border: 1px solid rgba(212, 162, 76, 0.5); box-shadow: 0 4px 10px rgba(13, 59, 42, 0.15);">
+              <a href="${safeMagicHref}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 34px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; display: inline-block; border: 1px solid rgba(212, 162, 76, 0.5); box-shadow: 0 4px 10px rgba(13, 59, 42, 0.15);">
                 ${buttonText}
               </a>
             </div>
@@ -115,22 +131,31 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
     subject,
     html,
     text,
-    fromName: brandName,
+    fromName: rawBrand,
     templateType: isRegister ? 'register_otp' : 'reset_otp'
   });
 };
 
 export const sendWelcomeEmail = async (email, name, clientUrl) => {
   const settings = await SiteSettings.findOne().catch(() => null);
-  const brandName = settings?.brand_name || 'Demo Infotech';
-  const tagline = settings?.tagline || 'Commercial IT Hardware & Rentals';
-  const loginUrl = `${settings?.website_url || clientUrl || 'https://infinityhub-pro.vercel.app'}/login`;
-  const supportPhone = settings?.phone || '+91 11 4123 4567';
-  const supportEmail = settings?.support_email || 'support@demoinfotech.in';
+  const rawBrand = settings?.brand_name || 'Demo Infotech';
+  const rawTagline = settings?.tagline || 'Commercial IT Hardware & Rentals';
+  const baseUrl = safeMailUrl(settings?.website_url || clientUrl);
+  const loginUrl = `${baseUrl.replace(/\/+$/, '')}/login`;
+  const rawPhone = settings?.phone || '+91 11 4123 4567';
+  const rawSupportEmail = settings?.support_email || 'support@demoinfotech.in';
 
-  const subject = `Welcome to ${brandName} — Your Corporate Account is Active`;
+  const brandName = escapeHtml(rawBrand);
+  const tagline = escapeHtml(rawTagline);
+  const supportPhone = escapeHtml(rawPhone);
+  const supportEmail = escapeHtml(rawSupportEmail);
+  const safeName = escapeHtml(name || 'Valued Customer');
+  const safeEmail = escapeHtml(email);
+  const safeLoginHref = escapeHtml(loginUrl);
 
-  const text = `Hello ${name},\n\nWelcome to ${brandName}. Your enterprise procurement and leasing account is now fully active.\n\nYou can access corporate rental fleet pricing, Net-30 purchase orders, and verified GST invoices directly from your corporate portal.\n\nSign in to your portal: ${loginUrl}\n\nSupport Desk: ${supportPhone} | ${supportEmail}\n${brandName} • ${tagline}`;
+  const subject = cleanSubject(`Welcome to ${rawBrand} — Your Corporate Account is Active`);
+
+  const text = `Hello ${name},\n\nWelcome to ${rawBrand}. Your enterprise procurement and leasing account is now fully active.\n\nYou can access corporate rental fleet pricing, Net-30 purchase orders, and verified GST invoices directly from your corporate portal.\n\nSign in to your portal: ${loginUrl}\n\nSupport Desk: ${rawPhone} | ${rawSupportEmail}\n${rawBrand} • ${rawTagline}`;
 
   const html = `
     <!DOCTYPE html>
@@ -144,7 +169,7 @@ export const sendWelcomeEmail = async (email, name, clientUrl) => {
           
           <div style="background-color: #0D3B2A; padding: 32px 28px; text-align: center;">
             <div style="color: #D4A24C; font-size: 22px; font-weight: bold; letter-spacing: 0.5px; font-family: Georgia, serif;">
-              ★ ${brandName.toUpperCase()}
+              ★ ${escapeHtml(rawBrand.toUpperCase())}
             </div>
             <div style="color: rgba(250, 247, 242, 0.75); font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 4px;">
               Enterprise IT Procurement & Leasing Portal
@@ -153,14 +178,14 @@ export const sendWelcomeEmail = async (email, name, clientUrl) => {
 
           <div style="padding: 32px 28px;">
             <h2 style="color: #0D3B2A; font-size: 20px; font-weight: bold; margin: 0 0 12px 0; font-family: Georgia, serif;">
-              Welcome to ${brandName}, ${name}!
+              Welcome to ${brandName}, ${safeName}!
             </h2>
             <p style="color: #4A5568; font-size: 13.5px; line-height: 1.6; margin: 0 0 20px 0;">
               Your corporate account is now <strong>active</strong> and ready to use. You can immediately access verified fleet inventory, Net-30 corporate proforma POs, and 18% Input Tax Credit invoicing.
             </p>
 
             <div style="text-align: center; margin: 28px 0;">
-              <a href="${loginUrl}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 32px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; display: inline-block; border: 1px solid rgba(212, 162, 76, 0.5);">
+              <a href="${safeLoginHref}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 32px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; display: inline-block; border: 1px solid rgba(212, 162, 76, 0.5);">
                 Access Corporate Portal →
               </a>
             </div>
@@ -172,7 +197,7 @@ export const sendWelcomeEmail = async (email, name, clientUrl) => {
 
           <div style="background: #f8f6f0; border-top: 1px solid #eae5db; padding: 16px 28px; text-align: center; color: #8C9B90; font-size: 10.5px;">
             <p style="margin: 0;">${brandName} • ${tagline}</p>
-            <p style="margin: 4px 0 0 0;">This is an official transactional notification sent to ${email}.</p>
+            <p style="margin: 4px 0 0 0;">This is an official transactional notification sent to ${safeEmail}.</p>
           </div>
 
         </div>
@@ -185,30 +210,29 @@ export const sendWelcomeEmail = async (email, name, clientUrl) => {
     subject,
     html,
     text,
-    fromName: brandName,
+    fromName: rawBrand,
     templateType: 'welcome'
   });
 };
 
 export const sendVerificationEmail = async (email, name, token, clientUrl) => {
   const settings = await SiteSettings.findOne().catch(() => null);
-  const brandName = settings?.brand_name || 'Demo Infotech';
-  const tagline = settings?.tagline || 'Commercial IT Hardware & Rentals';
-  const verifyUrl = `${settings?.website_url || clientUrl || 'https://infinityhub-pro.vercel.app'}/verify-email/${token}`;
-  const supportPhone = settings?.phone || '+91 11 4123 4567';
-  const supportEmail = settings?.support_email || 'support@demoinfotech.in';
+  const rawBrand = settings?.brand_name || 'Demo Infotech';
+  const baseUrl = safeMailUrl(settings?.website_url || clientUrl);
+  const verifyUrl = `${baseUrl.replace(/\/+$/, '')}/verify-email/${encodeURIComponent(String(token || ''))}`;
 
-  const subject = `Action Required: Verify Your Corporate Account — ${brandName}`;
+  const subject = cleanSubject(`Action Required: Verify Your Corporate Account — ${rawBrand}`);
+  const safeName = escapeHtml(name || 'Valued Customer');
 
   const html = `
     <div style="max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e5dfd3; overflow: hidden;">
       <div style="background-color: #0D3B2A; padding: 30px 28px; text-align: center;">
-        <div style="color: #D4A24C; font-size: 22px; font-weight: bold; font-family: Georgia, serif;">★ ${brandName.toUpperCase()}</div>
+        <div style="color: #D4A24C; font-size: 22px; font-weight: bold; font-family: Georgia, serif;">★ ${escapeHtml(rawBrand.toUpperCase())}</div>
       </div>
       <div style="padding: 32px 28px;">
-        <h2 style="color: #0D3B2A; font-size: 20px;">Activate Your Business Account, ${name}</h2>
+        <h2 style="color: #0D3B2A; font-size: 20px;">Activate Your Business Account, ${safeName}</h2>
         <div style="text-align: center; margin: 28px 0;">
-          <a href="${verifyUrl}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 36px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; display: inline-block;">
+          <a href="${escapeHtml(verifyUrl)}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 36px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; display: inline-block;">
             Verify Email Address →
           </a>
         </div>
@@ -220,25 +244,26 @@ export const sendVerificationEmail = async (email, name, token, clientUrl) => {
     to: email,
     subject,
     html,
-    fromName: brandName,
+    fromName: rawBrand,
     templateType: 'verification'
   });
 };
 
 export const sendPasswordResetEmail = async (email, name, token, clientUrl) => {
-  const resetUrl = `${clientUrl || 'https://infinityhub-pro.vercel.app'}/reset-password/${token}`;
+  const baseUrl = safeMailUrl(clientUrl);
+  const resetUrl = `${baseUrl.replace(/\/+$/, '')}/reset-password/${encodeURIComponent(String(token || ''))}`;
   const settings = await SiteSettings.findOne().catch(() => null);
-  const brandName = settings?.brand_name || 'Demo Infotech';
+  const rawBrand = settings?.brand_name || 'Demo Infotech';
 
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
       <h2 style="color: #0D3B2A; margin-bottom: 8px;">Password Reset Request</h2>
-      <p style="color: #475569; font-size: 14px;">Hello <strong>${name}</strong>,</p>
+      <p style="color: #475569; font-size: 14px;">Hello <strong>${escapeHtml(name || 'Valued Customer')}</strong>,</p>
       <p style="color: #475569; font-size: 14px; line-height: 1.6;">
-        We received a request to reset your password for ${brandName}. Click the button below to set a new password:
+        We received a request to reset your password for ${escapeHtml(rawBrand)}. Click the button below to set a new password:
       </p>
       <div style="text-align: center; margin: 30px 0;">
-        <a href="${resetUrl}" style="background-color: #0D3B2A; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
+        <a href="${escapeHtml(resetUrl)}" style="background-color: #0D3B2A; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
           Reset My Password
         </a>
       </div>
@@ -247,30 +272,37 @@ export const sendPasswordResetEmail = async (email, name, token, clientUrl) => {
 
   return await sendTransactionalEmail({
     to: email,
-    subject: `Password Reset Instructions - ${brandName}`,
+    subject: cleanSubject(`Password Reset Instructions - ${rawBrand}`),
     html,
     templateType: 'reset_otp'
   });
 };
 
 export const sendInquiryAdminAlert = async (adminEmail, inquiry) => {
+  const company = escapeHtml(inquiry?.company_name || 'N/A');
+  const person = escapeHtml(inquiry?.contact_person || 'N/A');
+  const phone = escapeHtml(inquiry?.phone || 'N/A');
+  const email = escapeHtml(inquiry?.email || 'N/A');
+  const reqType = escapeHtml(inquiry?.inquiry_type || 'N/A');
+  const qty = escapeHtml(String(inquiry?.quantity ?? 'N/A'));
+
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
-      <h2 style="color: #16a34a; margin-bottom: 8px;">🚨 New Corporate RFQ / Inquiry Received</h2>
+      <h2 style="color: #16a34a; margin-bottom: 8px;">New Corporate RFQ / Inquiry Received</h2>
       <table style="width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px;">
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Company:</td><td style="padding: 8px; color: #0f172a;">${inquiry.company_name}</td></tr>
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Contact Person:</td><td style="padding: 8px; color: #0f172a;">${inquiry.contact_person}</td></tr>
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Phone:</td><td style="padding: 8px; color: #0f172a;">${inquiry.phone}</td></tr>
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Email:</td><td style="padding: 8px; color: #0f172a;">${inquiry.email || 'N/A'}</td></tr>
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Requirement:</td><td style="padding: 8px; color: #0f172a;">${inquiry.inquiry_type}</td></tr>
-        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Quantity:</td><td style="padding: 8px; color: #0f172a;">${inquiry.quantity}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Company:</td><td style="padding: 8px; color: #0f172a;">${company}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Contact Person:</td><td style="padding: 8px; color: #0f172a;">${person}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Phone:</td><td style="padding: 8px; color: #0f172a;">${phone}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Email:</td><td style="padding: 8px; color: #0f172a;">${email}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Requirement:</td><td style="padding: 8px; color: #0f172a;">${reqType}</td></tr>
+        <tr><td style="padding: 8px; color: #64748b; font-weight: bold;">Quantity:</td><td style="padding: 8px; color: #0f172a;">${qty}</td></tr>
       </table>
     </div>
   `;
 
   return await sendTransactionalEmail({
     to: adminEmail,
-    subject: `🚨 [RFQ Alert] ${inquiry.company_name} requested ${inquiry.quantity} units`,
+    subject: cleanSubject(`[RFQ Alert] ${inquiry?.company_name || 'Client'} requested ${inquiry?.quantity || ''} units`),
     html,
     templateType: 'rfq_alert'
   });

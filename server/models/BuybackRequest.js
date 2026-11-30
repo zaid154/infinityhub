@@ -55,5 +55,7 @@ const buybackRequestSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+buybackRequestSchema.index({ status: 1, createdAt: -1 });
+
 const BuybackRequest = mongoose.model('BuybackRequest', buybackRequestSchema);
 export default BuybackRequest;

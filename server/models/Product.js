@@ -99,8 +99,12 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Index for search
+// Indexes for text search and filtered catalog pagination
 productSchema.index({ title: 'text', brand: 'text', model: 'text', description: 'text' });
+productSchema.index({ is_active: 1, category: 1, available_for: 1, createdAt: -1 });
+productSchema.index({ is_active: 1, is_featured: 1, createdAt: -1 });
+productSchema.index({ is_active: 1, is_hot_deal: 1, createdAt: -1 });
+productSchema.index({ brand: 1, is_active: 1 });
 
 const Product = mongoose.model('Product', productSchema);
 export default Product;

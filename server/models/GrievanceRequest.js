@@ -66,5 +66,7 @@ const grievanceRequestSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+grievanceRequestSchema.index({ status: 1, createdAt: -1 });
+
 const GrievanceRequest = mongoose.model('GrievanceRequest', grievanceRequestSchema);
 export default GrievanceRequest;

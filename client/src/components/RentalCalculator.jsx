@@ -12,7 +12,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import api from '../services/api';
+import { cachedGet } from '../services/api';
 import { getSafeImageUrl } from '../utils/imageHelper';
 import toast from 'react-hot-toast';
 
@@ -44,15 +44,23 @@ export default function RentalCalculator({ onOpenRFQ, rentalProducts, hideHeader
   const [tenure, setTenure] = useState(TENURE_OPTIONS[1]); // default: 6 months
   const [includeGst, setIncludeGst] = useState(false);
 
-  // Fetch live rental inventory from MongoDB API if not passed via props
+  // Fetch live rental inventory using shared coalesced catalog request when possible
   useEffect(() => {
     if (rentalProducts && rentalProducts.length > 0) return;
 
     let isMounted = true;
-    api.get('/products', { params: { available_for: 'rent', limit: 30 } })
-      .then((res) => {
-        if (!isMounted || !res.data?.success || !Array.isArray(res.data.products)) return;
-        const availableRentals = res.data.products.filter(
+    cachedGet('/products', { params: { limit: 50 } }, 20_000)
+      .then(async (res) => {
+        if (!isMounted) return;
+        let source = res.data?.products || [];
+        if (res.data?.total > 50) {
+          const rentRes = await cachedGet('/products', { params: { available_for: 'rent', limit: 30 } }, 20_000);
+          if (rentRes.data?.success && Array.isArray(rentRes.data.products)) {
+            source = rentRes.data.products;
+          }
+        }
+        if (!isMounted || !Array.isArray(source)) return;
+        const availableRentals = source.filter(
           (p) => (p.rental_price_monthly > 0 || p.available_for === 'rent' || p.available_for === 'both')
         );
         setLiveProducts(availableRentals);

@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import api from '../services/api';
+import { cachedGet } from '../services/api';
 import { getSafeImageUrl } from '../utils/imageHelper';
 
 const CATEGORY_FALLBACK_IMAGES = {
@@ -30,8 +30,8 @@ export default function EnterpriseCategoryShowcase() {
     const fetchCategoriesAndProducts = async () => {
       try {
         const [catRes, prodRes] = await Promise.all([
-          api.get('/categories'),
-          api.get('/products', { params: { limit: 50 } })
+          cachedGet('/categories', {}, 30_000),
+          cachedGet('/products', { params: { limit: 50 } }, 20_000)
         ]);
 
         const dbCategories = catRes.data?.categories || [];

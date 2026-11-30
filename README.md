@@ -34,14 +34,14 @@ npm run dev
 
 ---
 
-## 🔑 Initial Admin Credentials
+## 🔑 Admin Credentials Setup
 
-| Field | Value |
+Configure initial admin access via environment variables in `server/.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`) and run `npm run seed` before first boot. Do not store live credentials in source files or documentation.
+
+| Resource | URL |
 |---|---|
 | **Portal Login** | `https://infinityhub-pro.vercel.app/login` |
 | **Admin Dashboard** | `https://infinityhub-pro.vercel.app/admin` |
-| **Email** | `zaidm1323@gmail.com` |
-| **Password** | `Zaid@9999201255` |
 
 *(Credentials and site branding can also be customized dynamically via Admin Settings)*
 
@@ -61,7 +61,7 @@ flowchart TD
     RateLimit -->|Valid| HashToken["Generate 6-Digit OTP & Magic Token\nHMAC-SHA256 Pepper Hashing"]
     HashToken --> DB[("MongoDB Atlas\nOtpToken (10-min TTL)")]
     HashToken --> Mailer{"Smart Mailer Engine\n(Cloud Detected?)"}
-    Mailer -->|Render Cloud| Brevo["1. Brevo REST API v3\nHTTPS Port 443 (zaidm1323@gmail.com)"]
+    Mailer -->|Render Cloud| Brevo["1. Brevo REST API v3\nHTTPS Port 443 (Configured Sender)"]
     Mailer -->|Local Dev| SMTP["1. Gmail SMTP (smtp.gmail.com:587)"]
     Brevo -->|Fails| SMTPFallback["2. SMTP Fallback"]
     SMTP -->|Fails| BrevoFallback["2. Brevo API Fallback"]
@@ -69,7 +69,7 @@ flowchart TD
     SMTP --> Inbox
     Inbox -->|Option A: Enter 6 Digits| VerifyOTP["POST /api/auth/verify-*-otp"]
     Inbox -->|Option B: Tap 1-Click Link| MagicVerify["POST /api/auth/magic-verify"]
-    VerifyOTP --> AuthSuccess["Activate Account / Reset Password\nIssue 30-Day JWT Session"]
+    VerifyOTP --> AuthSuccess["Activate Account / Reset Password\nIssue JWT Session (JWT_EXPIRE)"]
     MagicVerify --> AuthSuccess
 ```
 
@@ -97,7 +97,7 @@ flowchart TD
 
 ### 5. Dual-Channel Cloud Routing (`server/config/mailer.js`)
 - **Cloud Production (Render)**: Detects `process.env.RENDER` and routes through **Brevo v3 HTTPS API (port 443)** first, avoiding Render's blocked outbound SMTP ports (`25`, `465`, `587`) and eliminating the 10-second SMTP socket hang.
-- **Verified Sender Auto-Discovery**: Caches verified senders via Brevo `/v3/senders` API, ensuring all transactional dispatches originate from `zaidm1323@gmail.com`.
+- **Verified Sender Auto-Discovery**: Caches verified senders via Brevo `/v3/senders` API, ensuring all transactional dispatches originate from your verified `BREVO_SENDER_EMAIL`.
 - **Local Development**: Uses standard Gmail SMTP first with seamless fallback to Brevo HTTPS API.
 
 ### 6. Authentication API Endpoints Reference
@@ -122,7 +122,7 @@ OTP_SECRET=your_hmac_sha256_pepper_secret
 
 # Brevo Transactional Email (HTTPS Port 443 - Primary on Render)
 BREVO_API_KEY=your_brevo_api_key
-BREVO_SENDER_EMAIL=zaidm1323@gmail.com
+BREVO_SENDER_EMAIL=no-reply@yourdomain.com
 BREVO_SENDER_NAME="Demo Infotech"
 
 # Gmail SMTP (Primary for Local Dev, Fallback on Cloud)
@@ -131,7 +131,7 @@ SMTP_PORT=587
 SMTP_SECURE=false
 SMTP_USER=your_email@gmail.com
 SMTP_PASS=your_gmail_app_password
-SMTP_FROM="Demo Infotech <zaidm1323@gmail.com>"
+SMTP_FROM="Demo Infotech <no-reply@yourdomain.com>"
 CLIENT_URL=https://infinityhub-pro.vercel.app
 ```
 
@@ -191,7 +191,7 @@ Rizwan/
 1. Project is deployed at `https://infinityhub-pro.vercel.app/`.
 2. Ensure Vercel Environment Variables:
    - `VITE_API_URL`: `https://infinityhub-u9yq.onrender.com/api`
-   - `VITE_RAZORPAY_KEY_ID`: `rzp_test_T3SdtTPSdbsaUg`
+   - `VITE_RAZORPAY_KEY_ID`: `<your_razorpay_key_id>`
 
 ### Backend on Render
 1. Project is deployed as a Web Service on Render at `https://infinityhub-u9yq.onrender.com/`.
@@ -199,7 +199,10 @@ Rizwan/
 3. Start Command: `node server.js`
 4. In Render Dashboard ➔ **Environment**, configure:
    - `BREVO_API_KEY`: `your_brevo_api_key` (Brevo v3 HTTPS API key)
-   - `BREVO_SENDER_EMAIL`: `zaidm1323@gmail.com`
+   - `BREVO_SENDER_EMAIL`: `no-reply@yourdomain.com`
    - `CLIENT_URL`: `https://infinityhub-pro.vercel.app`
+   - `CORS_ALLOWED_ORIGINS`: `https://infinityhub-pro.vercel.app`
    - `MONGO_URI`: `mongodb+srv://...`
-   - `JWT_SECRET`: `...`
+   - `JWT_SECRET`: `<strong-random-64-char-secret>`
+   - `OTP_SECRET`: `<strong-random-64-char-pepper>`
+   - `RAZORPAY_WEBHOOK_SECRET`: `<your_razorpay_webhook_secret>`

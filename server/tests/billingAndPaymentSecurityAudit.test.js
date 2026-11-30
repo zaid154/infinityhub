@@ -30,9 +30,12 @@ async function runBillingSecurityAudit() {
     // -------------------------------------------------------------
     // Setup: Admin & Customers
     // -------------------------------------------------------------
+    if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) {
+      throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD env variables are required to run this audit script.');
+    }
     const adminRes = await axios.post(`${API_BASE}/auth/login`, {
-      email: process.env.ADMIN_EMAIL || 'zaidm1323@gmail.com',
-      password: process.env.ADMIN_PASSWORD || 'Zaid@9999201255'
+      email: process.env.ADMIN_EMAIL,
+      password: process.env.ADMIN_PASSWORD
     });
     const adminToken = adminRes.data.token;
     console.log('🔑 Admin authenticated.');

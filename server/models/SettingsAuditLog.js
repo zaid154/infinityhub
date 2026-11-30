@@ -35,5 +35,7 @@ const settingsAuditLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+settingsAuditLogSchema.index({ version_number: -1, createdAt: -1 });
+
 const SettingsAuditLog = mongoose.model('SettingsAuditLog', settingsAuditLogSchema);
 export default SettingsAuditLog;

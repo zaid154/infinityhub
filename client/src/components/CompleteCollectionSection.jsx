@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ShoppingBag, ArrowRight, Repeat, Check } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { AppleSpotlightCard } from '../animations';
-import api from '../services/api';
+import { cachedGet } from '../services/api';
 import { getSafeImageUrl } from '../utils/imageHelper';
 import toast from 'react-hot-toast';
 
@@ -16,11 +16,9 @@ export default function CompleteCollectionSection({ onOpenRFQ }) {
   useEffect(() => {
     const fetchCollection = async () => {
       try {
-        const res = await api.get('/products', {
-          params: { limit: 12 }
-        });
+        const res = await cachedGet('/products', { params: { limit: 50 } }, 20_000);
         if (res.data.success && res.data.products?.length > 0) {
-          setCollection(res.data.products);
+          setCollection(res.data.products.slice(0, 12));
         }
       } catch (err) {
         console.error('[CompleteCollectionSection] Dynamic fetch error:', err);

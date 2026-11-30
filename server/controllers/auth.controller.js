@@ -1,49 +1,71 @@
-import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import OtpToken from '../models/OtpToken.js';
 import { generateToken } from '../utils/generateToken.js';
+import { getTrustedFrontendUrl } from '../utils/origins.js';
 import {
   sendWelcomeEmail,
-  sendVerificationEmail,
-  sendPasswordResetEmail,
   sendOtpEmail
 } from '../utils/sendEmail.js';
 import {
   hashWithPepper,
+  safeDigestEquals,
   generateOtp,
   generateSecureToken
 } from '../middleware/securityMiddleware.js';
+import { sanitizeString } from '../middleware/validate.js';
 
-// Helper: Dynamically determine user's frontend domain (preserves Vercel domain vs local dev)
+// Helper: Resolve trusted frontend origin exclusively from configured allowlist
 export function getFrontendUrl(req) {
-  const origin = req.headers['origin'];
-  if (origin && typeof origin === 'string' && origin.startsWith('http')) {
-    const clean = origin.replace(/\/+$/, '');
-    if (!clean.includes('localhost')) {
-      return clean;
+  return getTrustedFrontendUrl(req);
+}
+
+const createOrActivateVerifiedUser = async (record, normalizedEmail) => {
+  if (record.tempData?.existingUserId) {
+    const existingUser = await User.findById(record.tempData.existingUserId);
+    if (existingUser) {
+      existingUser.email_verified = true;
+      existingUser.verification_token = null;
+      await existingUser.save();
+      return existingUser;
     }
   }
 
-  const referer = req.headers['referer'];
-  if (referer && typeof referer === 'string' && referer.startsWith('http')) {
-    try {
-      const u = new URL(referer);
-      if (!u.host.includes('localhost')) {
-        return `${u.protocol}//${u.host}`;
-      }
-    } catch {}
+  let user = await User.findOne({ email: normalizedEmail });
+  if (user) {
+    user.email_verified = true;
+    user.verification_token = null;
+    await user.save();
+    return user;
   }
 
-  if (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost')) {
-    return process.env.CLIENT_URL.replace(/\/+$/, '');
+  const preHashedPassword = record.tempData?.passwordHash;
+  if (!preHashedPassword || typeof preHashedPassword !== 'string') {
+    throw new Error('Registration session data expired or incomplete. Please register again.');
   }
 
-  if (origin && origin.includes('localhost')) {
-    return origin.replace(/\/+$/, '');
-  }
-
-  return 'https://infinityhub-pro.vercel.app';
-}
+  user = new User({
+    name: sanitizeString(record.tempData?.name, 100) || 'Valued Client',
+    email: normalizedEmail,
+    password: preHashedPassword,
+    phone: sanitizeString(record.tempData?.phone, 25),
+    company_name: sanitizeString(record.tempData?.company_name, 120),
+    designation: sanitizeString(record.tempData?.designation, 100) || 'Other / Professional',
+    primary_interest: ['rent', 'buy', 'both', 'buyback'].includes(record.tempData?.primary_interest)
+      ? record.tempData.primary_interest
+      : 'both',
+    company_size: ['1-10', '11-50', '51-200', '200+', 'Undisclosed'].includes(record.tempData?.company_size)
+      ? record.tempData.company_size
+      : 'Undisclosed',
+    city: sanitizeString(record.tempData?.city, 80),
+    role: 'customer',
+    email_verified: true,
+    verification_token: null
+  });
+  user.$locals = { passwordPreHashed: true };
+  await user.save();
+  return user;
+};
 
 // ─────────────────────────────────────────────────────────────
 // Step 1: Send Registration 6-Digit OTP & 1-Click Magic Link
@@ -61,7 +83,7 @@ export const sendRegisterOtp = async (req, res, next) => {
       company_size,
       city,
       honeypot
-    } = req.body;
+    } = req.body || {};
 
     // Anti-bot honeypot trap
     if (honeypot) {
@@ -71,21 +93,28 @@ export const sendRegisterOtp = async (req, res, next) => {
       });
     }
 
-    if (!name || !email || !password) {
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
       return res.status(400).json({
         success: false,
         message: 'Please provide your full name, work email, and password.'
       });
     }
 
-    if (password.length < 6) {
+    const cleanName = sanitizeString(name, 100);
+    const normalizedEmail = email.toLowerCase().trim();
+    if (!cleanName || !normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters long.'
+        message: 'Please provide a valid name and corporate email address.'
       });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be between 6 and 128 characters long.'
+      });
+    }
 
     // Check if account already exists
     const existing = await User.findOne({ email: normalizedEmail });
@@ -111,7 +140,7 @@ export const sendRegisterOtp = async (req, res, next) => {
 
     // Normalize company size
     let normalizedSize = 'Undisclosed';
-    const rawSize = (company_size || '').toString().trim().toLowerCase();
+    const rawSize = typeof company_size === 'string' ? company_size.trim().toLowerCase() : '';
     if (rawSize.includes('200+') || rawSize.includes('enterprise')) {
       normalizedSize = '200+';
     } else if (rawSize.includes('51') || rawSize.includes('200')) {
@@ -123,6 +152,10 @@ export const sendRegisterOtp = async (req, res, next) => {
     } else if (['1-10', '11-50', '51-200', '200+'].includes(company_size)) {
       normalizedSize = company_size;
     }
+
+    // Hash password before saving temporary OTP registration payload (never persist plaintext passwords)
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(password, salt);
 
     // Generate credentials & tokens
     const otp = generateOtp();
@@ -139,14 +172,14 @@ export const sendRegisterOtp = async (req, res, next) => {
         magicTokenHash,
         type: 'register',
         tempData: {
-          name: name.trim(),
-          password,
-          phone: phone || '',
-          company_name: company_name || '',
-          designation: designation || 'IT Head / Sysadmin',
+          name: cleanName,
+          passwordHash,
+          phone: sanitizeString(phone, 25),
+          company_name: sanitizeString(company_name, 120),
+          designation: sanitizeString(designation, 100) || 'IT Head / Sysadmin',
           primary_interest: ['rent', 'buy', 'both', 'buyback'].includes(primary_interest) ? primary_interest : 'both',
           company_size: normalizedSize,
-          city: city || ''
+          city: sanitizeString(city, 80)
         },
         attempts: 0,
         lastSentAt: new Date(),
@@ -155,13 +188,13 @@ export const sendRegisterOtp = async (req, res, next) => {
       { upsert: true, new: true }
     );
 
-    // Build 1-Click Magic Link
+    // Build 1-Click Magic Link using allowlisted frontend origin only
     const frontendUrl = getFrontendUrl(req);
     const magicLink = `${frontendUrl}/verify-email?verify_email=${encodeURIComponent(normalizedEmail)}&verify_token=${magicToken}`;
 
     // Dispatch via Dual-Channel Engine (Brevo HTTPS first on cloud, SMTP on local)
     try {
-      await sendOtpEmail(normalizedEmail, otp, 'register', magicLink, name.trim());
+      await sendOtpEmail(normalizedEmail, otp, 'register', magicLink, cleanName);
     } catch (mailErr) {
       console.error('[OTP Register Error] Mail dispatch failed:', mailErr.message);
       return res.status(500).json({
@@ -185,15 +218,23 @@ export const sendRegisterOtp = async (req, res, next) => {
 // ─────────────────────────────────────────────────────────────
 export const verifyRegisterOtp = async (req, res, next) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
+    const { email, otp } = req.body || {};
+    if (typeof email !== 'string' || (typeof otp !== 'string' && typeof otp !== 'number')) {
       return res.status(400).json({
         success: false,
         message: 'Work email and 6-digit verification code are required.'
       });
     }
 
+    const otpStr = String(otp).trim();
     const normalizedEmail = email.toLowerCase().trim();
+    if (!normalizedEmail || !/^\d{6}$/.test(otpStr)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid work email and 6-digit verification code.'
+      });
+    }
+
     const record = await OtpToken.findOne({ email: normalizedEmail, type: 'register' });
 
     if (!record) {
@@ -212,21 +253,20 @@ export const verifyRegisterOtp = async (req, res, next) => {
       });
     }
 
-    // Verify HMAC-SHA256 hash
-    const inputHash = hashWithPepper(otp.toString().trim());
-    if (inputHash !== record.otpHash) {
+    // Verify peppered HMAC-SHA256 hash using constant-time equality
+    const inputHash = hashWithPepper(otpStr);
+    if (!safeDigestEquals(inputHash, record.otpHash)) {
       record.attempts = (record.attempts || 0) + 1;
       await record.save();
-      const remaining = 5 - record.attempts;
+      const remaining = Math.max(0, 5 - record.attempts);
       return res.status(400).json({
         success: false,
         message: `Invalid verification code. ${remaining} attempt(s) remaining.`
       });
     }
 
-    // Check if user already exists
     const existing = await User.findOne({ email: normalizedEmail });
-    if (existing) {
+    if (existing && existing.email_verified && !record.tempData?.existingUserId) {
       await OtpToken.deleteOne({ _id: record._id });
       return res.status(400).json({
         success: false,
@@ -234,21 +274,7 @@ export const verifyRegisterOtp = async (req, res, next) => {
       });
     }
 
-    // Create verified User
-    const user = await User.create({
-      name: record.tempData?.name || 'Valued Client',
-      email: normalizedEmail,
-      password: record.tempData?.password,
-      phone: record.tempData?.phone || '',
-      company_name: record.tempData?.company_name || '',
-      designation: record.tempData?.designation || 'Other / Professional',
-      primary_interest: record.tempData?.primary_interest || 'both',
-      company_size: record.tempData?.company_size || 'Undisclosed',
-      city: record.tempData?.city || '',
-      role: 'customer',
-      email_verified: true,
-      verification_token: null
-    });
+    const user = await createOrActivateVerifiedUser(record, normalizedEmail);
 
     // Clean up temporary OTP record
     await OtpToken.deleteOne({ _id: record._id });
@@ -257,8 +283,8 @@ export const verifyRegisterOtp = async (req, res, next) => {
     sendWelcomeEmail(user.email, user.name, getFrontendUrl(req))
       .catch((e) => console.warn('[Welcome Email Notice]', e.message));
 
-    // Generate JWT Auth Token
-    const token = generateToken(user._id, user.role);
+    // Generate JWT Auth Token with version
+    const token = generateToken(user._id, user.role, user.tokenVersion || 0);
 
     return res.status(201).json({
       success: true,
@@ -288,8 +314,8 @@ export const verifyRegisterOtp = async (req, res, next) => {
 // ─────────────────────────────────────────────────────────────
 export const magicVerify = async (req, res, next) => {
   try {
-    const { email, token } = req.body;
-    if (!email || !token) {
+    const { email, token } = req.body || {};
+    if (typeof email !== 'string' || typeof token !== 'string' || !token.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Work email and magic verification token are required.'
@@ -306,8 +332,18 @@ export const magicVerify = async (req, res, next) => {
       });
     }
 
+    if (record.attempts >= 5) {
+      await OtpToken.deleteOne({ _id: record._id });
+      return res.status(400).json({
+        success: false,
+        message: 'Too many invalid verification attempts. Please request a new code.'
+      });
+    }
+
     const inputHash = hashWithPepper(token.trim());
-    if (inputHash !== record.magicTokenHash) {
+    if (!safeDigestEquals(inputHash, record.magicTokenHash)) {
+      record.attempts = (record.attempts || 0) + 1;
+      await record.save();
       return res.status(400).json({
         success: false,
         message: 'Invalid verification token.'
@@ -315,33 +351,14 @@ export const magicVerify = async (req, res, next) => {
     }
 
     if (record.type === 'register') {
-      let user = await User.findOne({ email: normalizedEmail });
-      if (!user) {
-        user = await User.create({
-          name: record.tempData?.name || 'Valued Client',
-          email: normalizedEmail,
-          password: record.tempData?.password,
-          phone: record.tempData?.phone || '',
-          company_name: record.tempData?.company_name || '',
-          designation: record.tempData?.designation || 'Other / Professional',
-          primary_interest: record.tempData?.primary_interest || 'both',
-          company_size: record.tempData?.company_size || 'Undisclosed',
-          city: record.tempData?.city || '',
-          role: 'customer',
-          email_verified: true,
-          verification_token: null
-        });
-      } else {
-        user.email_verified = true;
-        await user.save();
-      }
+      const user = await createOrActivateVerifiedUser(record, normalizedEmail);
 
       await OtpToken.deleteOne({ _id: record._id });
 
       sendWelcomeEmail(user.email, user.name, getFrontendUrl(req))
         .catch((e) => console.warn('[Welcome Email Notice]', e.message));
 
-      const jwtToken = generateToken(user._id, user.role);
+      const jwtToken = generateToken(user._id, user.role, user.tokenVersion || 0);
 
       return res.status(200).json({
         success: true,
@@ -381,8 +398,8 @@ export const magicVerify = async (req, res, next) => {
 // ─────────────────────────────────────────────────────────────
 export const sendResetOtp = async (req, res, next) => {
   try {
-    const { email } = req.body;
-    if (!email) {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Please provide your work email address.'
@@ -460,18 +477,22 @@ export const sendResetOtp = async (req, res, next) => {
 // ─────────────────────────────────────────────────────────────
 export const verifyResetOtp = async (req, res, next) => {
   try {
-    const { email, otp, magicToken, newPassword } = req.body;
-    if (!email || (!otp && !magicToken) || !newPassword) {
+    const { email, otp, magicToken, newPassword } = req.body || {};
+    if (
+      typeof email !== 'string' ||
+      typeof newPassword !== 'string' ||
+      (!magicToken && otp === undefined)
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Work email, verification code (or magic token), and new password are required.'
       });
     }
 
-    if (newPassword.length < 6) {
+    if (newPassword.length < 6 || newPassword.length > 128) {
       return res.status(400).json({
         success: false,
-        message: 'New password must be at least 6 characters long.'
+        message: 'New password must be between 6 and 128 characters long.'
       });
     }
 
@@ -485,30 +506,43 @@ export const verifyResetOtp = async (req, res, next) => {
       });
     }
 
+    if (record.attempts >= 5) {
+      await OtpToken.deleteOne({ _id: record._id });
+      return res.status(400).json({
+        success: false,
+        message: 'Too many incorrect attempts. Please request a new reset code.'
+      });
+    }
+
     // Verify via Magic Token
-    if (magicToken) {
+    if (magicToken !== undefined && magicToken !== null && magicToken !== '') {
+      if (typeof magicToken !== 'string') {
+        return res.status(400).json({ success: false, message: 'Invalid magic reset token format.' });
+      }
       const tokenHash = hashWithPepper(magicToken.trim());
-      if (tokenHash !== record.magicTokenHash) {
+      if (!safeDigestEquals(tokenHash, record.magicTokenHash)) {
+        record.attempts = (record.attempts || 0) + 1;
+        await record.save();
         return res.status(400).json({
           success: false,
           message: 'Invalid or expired magic reset token.'
         });
       }
     } else {
-      // Verify via 6-digit OTP
-      if (record.attempts >= 5) {
-        await OtpToken.deleteOne({ _id: record._id });
-        return res.status(400).json({
-          success: false,
-          message: 'Too many incorrect attempts. Please request a new reset code.'
-        });
-      }
-
-      const inputHash = hashWithPepper(otp.toString().trim());
-      if (inputHash !== record.otpHash) {
+      const otpStr = String(otp).trim();
+      if (!/^\d{6}$/.test(otpStr)) {
         record.attempts = (record.attempts || 0) + 1;
         await record.save();
-        const remaining = 5 - record.attempts;
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid verification code format.'
+        });
+      }
+      const inputHash = hashWithPepper(otpStr);
+      if (!safeDigestEquals(inputHash, record.otpHash)) {
+        record.attempts = (record.attempts || 0) + 1;
+        await record.save();
+        const remaining = Math.max(0, 5 - record.attempts);
         return res.status(400).json({
           success: false,
           message: `Invalid verification code. ${remaining} attempt(s) remaining.`
@@ -516,7 +550,7 @@ export const verifyResetOtp = async (req, res, next) => {
       }
     }
 
-    // Update User Password
+    // Update User Password (userSchema.pre('save') increments tokenVersion automatically)
     const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       await OtpToken.deleteOne({ _id: record._id });
@@ -544,7 +578,7 @@ export const verifyResetOtp = async (req, res, next) => {
 };
 
 // ─────────────────────────────────────────────────────────────
-// Legacy & Existing Handlers (Preserving 100% Backward Compatibility)
+// Legacy & Existing Handlers (Preserving Backward Compatibility Safely)
 // ─────────────────────────────────────────────────────────────
 export const register = async (req, res, next) => {
   return sendRegisterOtp(req, res, next);
@@ -552,9 +586,9 @@ export const register = async (req, res, next) => {
 
 export const login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide both email and password.'
@@ -594,7 +628,7 @@ export const login = async (req, res, next) => {
       });
     }
 
-    const token = generateToken(user._id, user.role);
+    const token = generateToken(user._id, user.role, user.tokenVersion || 0);
 
     res.status(200).json({
       success: true,
@@ -621,7 +655,14 @@ export const login = async (req, res, next) => {
 export const verifyEmail = async (req, res, next) => {
   try {
     const { token } = req.params;
-    const user = await User.findOne({ verification_token: token });
+    if (typeof token !== 'string' || token.trim().length < 16) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or expired verification link.'
+      });
+    }
+
+    const user = await User.findOne({ verification_token: token.trim() });
     if (!user) {
       return res.status(400).json({
         success: false,
@@ -646,9 +687,86 @@ export const verifyEmail = async (req, res, next) => {
 };
 
 export const resendVerification = async (req, res, next) => {
-  const { email } = req.body;
-  req.body = { email, name: 'Valued Customer', password: 'TemporaryPassword123!' };
-  return sendRegisterOtp(req, res, next);
+  try {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide your work email address.'
+      });
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const existingUser = await User.findOne({ email: normalizedEmail });
+
+    if (existingUser && existingUser.email_verified) {
+      return res.status(400).json({
+        success: false,
+        message: 'This corporate account is already verified. Please sign in.'
+      });
+    }
+
+    const existingOtp = await OtpToken.findOne({ email: normalizedEmail, type: 'register' });
+    if (existingOtp && existingOtp.lastSentAt) {
+      const elapsedMs = Date.now() - new Date(existingOtp.lastSentAt).getTime();
+      if (elapsedMs < 60000) {
+        const remainingSec = Math.ceil((60000 - elapsedMs) / 1000);
+        return res.status(429).json({
+          success: false,
+          error: `Please wait ${remainingSec} seconds before requesting another verification code.`
+        });
+      }
+    }
+
+    let nextTempData = null;
+    let displayName = 'Valued Customer';
+    if (existingOtp && existingOtp.tempData && (existingOtp.tempData.passwordHash || existingOtp.tempData.existingUserId)) {
+      nextTempData = existingOtp.tempData;
+      displayName = existingOtp.tempData.name || displayName;
+    } else if (existingUser && !existingUser.email_verified) {
+      nextTempData = {
+        existingUserId: existingUser._id,
+        name: existingUser.name
+      };
+      displayName = existingUser.name || displayName;
+    } else {
+      // Avoid enumerating unregistered emails or provisioning accounts with static temporary passwords
+      return res.status(200).json({
+        success: true,
+        message: 'If a pending verification exists for this email, a fresh verification code has been sent.'
+      });
+    }
+
+    const otp = generateOtp();
+    const magicToken = generateSecureToken(32);
+    await OtpToken.findOneAndUpdate(
+      { email: normalizedEmail, type: 'register' },
+      {
+        email: normalizedEmail,
+        otpHash: hashWithPepper(otp),
+        magicTokenHash: hashWithPepper(magicToken),
+        type: 'register',
+        tempData: nextTempData,
+        attempts: 0,
+        lastSentAt: new Date(),
+        createdAt: new Date()
+      },
+      { upsert: true, new: true }
+    );
+
+    const frontendUrl = getFrontendUrl(req);
+    const magicLink = `${frontendUrl}/verify-email?verify_email=${encodeURIComponent(normalizedEmail)}&verify_token=${magicToken}`;
+
+    await sendOtpEmail(normalizedEmail, otp, 'register', magicLink, displayName);
+
+    return res.status(200).json({
+      success: true,
+      message: `Fresh verification code sent to ${normalizedEmail}. Valid for 10 minutes.`,
+      email: normalizedEmail
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 export const forgotPassword = async (req, res, next) => {
@@ -657,14 +775,14 @@ export const forgotPassword = async (req, res, next) => {
 
 export const resetPassword = async (req, res, next) => {
   const { token } = req.params;
-  const { password, email } = req.body;
+  const { password, email } = req.body || {};
   req.body = { email, magicToken: token, newPassword: password };
   return verifyResetOtp(req, res, next);
 };
 
 export const getMe = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).select('-password -verification_token -reset_token -reset_token_expiry');
     res.status(200).json({ success: true, user });
   } catch (error) {
     next(error);
@@ -673,16 +791,31 @@ export const getMe = async (req, res, next) => {
 
 export const updateProfile = async (req, res, next) => {
   try {
-    const { name, phone, company_name, designation, primary_interest, company_size, city, address } = req.body;
-    const user = await User.findById(req.user._id);
-    if (name) user.name = name;
-    if (phone) user.phone = phone;
-    if (company_name) user.company_name = company_name;
-    if (designation) user.designation = designation;
-    if (primary_interest) user.primary_interest = primary_interest;
-    if (company_size) user.company_size = company_size;
-    if (city) user.city = city;
-    if (address) user.address = address;
+    const { name, phone, company_name, designation, primary_interest, company_size, city, address } = req.body || {};
+    const user = await User.findById(req.user._id).select('-password -verification_token -reset_token -reset_token_expiry');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    const cleanName = sanitizeString(name, 100);
+    if (cleanName) user.name = cleanName;
+    if (phone !== undefined) user.phone = sanitizeString(phone, 25);
+    if (company_name !== undefined) user.company_name = sanitizeString(company_name, 120);
+    if (designation !== undefined) user.designation = sanitizeString(designation, 100);
+    if (primary_interest && ['rent', 'buy', 'both', 'buyback'].includes(primary_interest)) {
+      user.primary_interest = primary_interest;
+    }
+    if (company_size && ['1-10', '11-50', '51-200', '200+', 'Undisclosed'].includes(company_size)) {
+      user.company_size = company_size;
+    }
+    if (city !== undefined) user.city = sanitizeString(city, 80);
+    if (address && typeof address === 'object' && !Array.isArray(address)) {
+      user.address = {
+        street: sanitizeString(address.street, 200),
+        city: sanitizeString(address.city, 80),
+        state: sanitizeString(address.state, 80),
+        pincode: sanitizeString(address.pincode, 20)
+      };
+    }
     await user.save();
     res.status(200).json({ success: true, message: 'Profile updated successfully', user });
   } catch (error) {

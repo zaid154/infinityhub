@@ -9,8 +9,11 @@ async function runInventoryLifecycleTest() {
 
   try {
     // 1. Admin login
-    const adminEmail = process.env.ADMIN_EMAIL || 'zaidm1323@gmail.com';
-    const adminPass = process.env.ADMIN_PASSWORD || 'Zaid@9999201255';
+    const adminEmail = process.env.ADMIN_EMAIL;
+    const adminPass = process.env.ADMIN_PASSWORD;
+    if (!adminEmail || !adminPass) {
+      throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD env variables are required to run this test.');
+    }
     const adminRes = await axios.post(`${API_BASE}/auth/login`, {
       email: adminEmail,
       password: adminPass

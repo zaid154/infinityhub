@@ -110,80 +110,85 @@ export default function AdminSettings() {
   const [saving, setSaving] = useState(false);
   const [reverting, setReverting] = useState(false);
 
-  // Load current settings & audit history from server
+  const applySettingsPayload = (data) => {
+    if (!data?.success || !data?.settings) return;
+    const s = data.settings;
+    setSettings({
+      brand_name: s.brand_name || s.company_name || 'Demo Infotech',
+      brand_name_short: s.brand_name_short || 'Demo',
+      company_name: s.company_name || s.brand_name || 'Demo Infotech',
+      tagline: s.tagline || 'Enterprise Hardware Solutions, Flexible Corporate Rentals & ITAD Lifecycle Management',
+      tm_symbol: s.tm_symbol || 'TM',
+      is_tm_registered_confirmed: Boolean(s.is_tm_registered_confirmed),
+      logo_url: s.logo_url || '',
+      favicon_url: s.favicon_url || '',
+      website_url: s.website_url || 'http://localhost:5173',
+      description: s.description || '',
+      primary_color: s.primary_color || '#072117',
+      accent_color: s.accent_color || '#D4A24C',
+
+      legal_name: s.legal_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
+      trade_name: s.trade_name || 'Demo Infotech',
+      cin_number: s.cin_number || 'U72900DL2024PTC000000 [PLACEHOLDER]',
+      pan_number: s.pan_number || 'AAAAA0000A [PLACEHOLDER]',
+      gst_number: s.gst_number || '07AAAAA0000A1Z5 [PLACEHOLDER]',
+      registered_address: s.registered_address || s.address || 'Unit No. 101, Commercial Tower, Barakhamba Road, Connaught Place, New Delhi 110001 [PLACEHOLDER]',
+      operations_address: s.operations_address || s.address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
+      address: s.address || s.operations_address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
+      jurisdiction_city: s.jurisdiction_city || 'New Delhi',
+      iso_cert_number: s.iso_cert_number || '',
+      epr_registration_number: s.epr_registration_number || 'CPCB/EPR/2024/000000 [PLACEHOLDER]',
+
+      phone: s.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
+      whatsapp: s.whatsapp || '+91 XXXXX XXXXX [PLACEHOLDER]',
+      email: s.email || 'procurement@example.com [PLACEHOLDER]',
+      support_email: s.support_email || 'support@example.com [PLACEHOLDER]',
+      procurement_email: s.procurement_email || 'procurement@example.com [PLACEHOLDER]',
+      business_hours: s.business_hours || 'Monday – Saturday: 9:30 AM – 7:30 PM IST',
+      warehouse_locations: s.warehouse_locations || 'Electronic City Phase 1, Bangalore · Okhla Industrial Area, Delhi NCR · Mumbai, India',
+      support_sla: s.support_sla || '24–48h Hardware Standby Replacement SLA (Subject to SLA Terms)',
+      google_maps_embed_url: s.google_maps_embed_url || '',
+
+      grievance_officer: {
+        name: s.grievance_officer?.name || 'Statutory Grievance Officer [PLACEHOLDER]',
+        designation: s.grievance_officer?.designation || 'Head of Legal & Enterprise Compliance',
+        email: s.grievance_officer?.email || 'grievance@example.com [PLACEHOLDER]',
+        phone: s.grievance_officer?.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
+        address: s.grievance_officer?.address || s.registered_address || 'Unit No. 101, Legal Grievance Cell, Connaught Place, New Delhi 110001 [PLACEHOLDER]'
+      },
+
+      third_party_disclaimer: s.third_party_disclaimer || '',
+
+      signatory_name: s.signatory_name || 'Authorized Signatory [PLACEHOLDER]',
+      signatory_designation: s.signatory_designation || 'Authorized Commercial Signatory / General Manager',
+      signature_url: s.signature_url || '',
+      company_seal_url: s.company_seal_url || '',
+
+      invoice_prefix: s.invoice_prefix || 'INV',
+      default_gst_rate: s.default_gst_rate || 18,
+      category_gst_rates: s.category_gst_rates && s.category_gst_rates.length > 0 ? s.category_gst_rates : DEFAULT_CATEGORY_GST_RATES,
+
+      bank_details: {
+        bank_name: s.bank_details?.bank_name || 'HDFC Bank Ltd',
+        account_name: s.bank_details?.account_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
+        account_number: s.bank_details?.account_number || '50200000000000',
+        ifsc_code: s.bank_details?.ifsc_code || 'HDFC0000000',
+        branch: s.bank_details?.branch || 'Connaught Place / Electronic City',
+        upi_id: s.bank_details?.upi_id || 'demoinfotech@hdfcbank'
+      },
+
+      legal_version: s.legal_version || '1.0',
+      settings_version: s.settings_version || 1
+    });
+    setAuditLogs(data.auditLogs || data.auditHistory || []);
+  };
+
+  // Load current settings & audit history from admin-protected server endpoint
   const loadServerSettings = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/settings');
-      if (res.data?.success && res.data?.settings) {
-        const s = res.data.settings;
-        setSettings({
-          brand_name: s.brand_name || s.company_name || 'Demo Infotech',
-          brand_name_short: s.brand_name_short || 'Demo',
-          company_name: s.company_name || s.brand_name || 'Demo Infotech',
-          tagline: s.tagline || 'Enterprise Hardware Solutions, Flexible Corporate Rentals & ITAD Lifecycle Management',
-          tm_symbol: s.tm_symbol || 'TM',
-          is_tm_registered_confirmed: Boolean(s.is_tm_registered_confirmed),
-          logo_url: s.logo_url || '',
-          favicon_url: s.favicon_url || '',
-          website_url: s.website_url || 'http://localhost:5173',
-
-          legal_name: s.legal_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
-          cin_number: s.cin_number || 'U72900DL2024PTC000000 [PLACEHOLDER]',
-          gst_number: s.gst_number || '07AAAAA0000A1Z5 [PLACEHOLDER]',
-          registered_address: s.registered_address || s.address || 'Unit No. 101, Commercial Tower, Barakhamba Road, Connaught Place, New Delhi 110001 [PLACEHOLDER]',
-          operations_address: s.operations_address || s.address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
-          address: s.address || s.operations_address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
-          jurisdiction_city: s.jurisdiction_city || 'New Delhi',
-          iso_cert_number: s.iso_cert_number || '',
-          epr_registration_number: s.epr_registration_number || 'CPCB/EPR/2024/000000 [PLACEHOLDER]',
-
-          phone: s.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
-          whatsapp: s.whatsapp || '+91 XXXXX XXXXX [PLACEHOLDER]',
-          email: s.email || 'procurement@example.com [PLACEHOLDER]',
-          support_email: s.support_email || 'support@example.com [PLACEHOLDER]',
-          procurement_email: s.procurement_email || 'procurement@example.com [PLACEHOLDER]',
-          business_hours: s.business_hours || 'Monday – Saturday: 9:30 AM – 7:30 PM IST',
-          warehouse_locations: s.warehouse_locations || 'Electronic City Phase 1, Bangalore · Okhla Industrial Area, Delhi NCR · Mumbai, India',
-          support_sla: s.support_sla || '24–48h Hardware Standby Replacement SLA (Subject to SLA Terms)',
-          google_maps_embed_url: s.google_maps_embed_url || '',
-
-          grievance_officer: {
-            name: s.grievance_officer?.name || 'Statutory Grievance Officer [PLACEHOLDER]',
-            designation: s.grievance_officer?.designation || 'Head of Legal & Enterprise Compliance',
-            email: s.grievance_officer?.email || 'grievance@example.com [PLACEHOLDER]',
-            phone: s.grievance_officer?.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
-            address: s.grievance_officer?.address || s.registered_address || 'Unit No. 101, Legal Grievance Cell, Connaught Place, New Delhi 110001 [PLACEHOLDER]'
-          },
-
-          third_party_disclaimer: s.third_party_disclaimer || '',
-
-          signatory_name: s.signatory_name || 'Authorized Signatory [PLACEHOLDER]',
-          signatory_designation: s.signatory_designation || 'Authorized Commercial Signatory / General Manager',
-          signature_url: s.signature_url || '',
-          company_seal_url: s.company_seal_url || '',
-
-          invoice_prefix: s.invoice_prefix || 'INV',
-          default_gst_rate: s.default_gst_rate || 18,
-          category_gst_rates: s.category_gst_rates && s.category_gst_rates.length > 0 ? s.category_gst_rates : DEFAULT_CATEGORY_GST_RATES,
-
-          bank_details: {
-            bank_name: s.bank_details?.bank_name || 'HDFC Bank Ltd',
-            account_name: s.bank_details?.account_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
-            account_number: s.bank_details?.account_number || '50200000000000',
-            ifsc_code: s.bank_details?.ifsc_code || 'HDFC0000000',
-            branch: s.bank_details?.branch || 'Connaught Place / Electronic City',
-            upi_id: s.bank_details?.upi_id || 'demoinfotech@hdfcbank'
-          },
-
-          legal_version: s.legal_version || '1.0',
-          settings_version: s.settings_version || 1
-        });
-
-        if (res.data.auditLogs) {
-          setAuditLogs(res.data.auditLogs);
-        }
-      }
+      const res = await api.get('/admin/settings');
+      applySettingsPayload(res.data);
     } catch (err) {
       console.error('[Admin Settings Error]', err);
       toast.error('Failed to load settings from server');
@@ -193,88 +198,21 @@ export default function AdminSettings() {
   };
 
   useEffect(() => {
-    let isMounted = true;
-    api.get('/settings')
+    let active = true;
+    api
+      .get('/admin/settings')
       .then((res) => {
-        if (!isMounted || !res.data?.success || !res.data?.settings) return;
-        const s = res.data.settings;
-        setSettings({
-          brand_name: s.brand_name || 'Demo Infotech',
-          brand_name_short: s.brand_name_short || 'Demo',
-          tagline: s.tagline || 'Enterprise IT Hardware & Workstation Infrastructure',
-          description: s.description || '',
-          logo_url: s.logo_url || '',
-          favicon_url: s.favicon_url || '',
-          primary_color: s.primary_color || '#072117',
-          accent_color: s.accent_color || '#D4A24C',
-
-          legal_name: s.legal_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
-          trade_name: s.trade_name || 'Demo Infotech',
-          cin_number: s.cin_number || 'U72900DL2024PTC000000 [PLACEHOLDER]',
-          pan_number: s.pan_number || 'AAAAA0000A [PLACEHOLDER]',
-          gst_number: s.gst_number || '07AAAAA0000A1Z5 [PLACEHOLDER]',
-          registered_address: s.registered_address || s.address || 'Unit No. 101, Commercial Tower, Barakhamba Road, Connaught Place, New Delhi 110001 [PLACEHOLDER]',
-          operations_address: s.operations_address || s.address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
-          address: s.address || s.operations_address || 'Plot No. 42, Sector 18, Electronic City / Industrial Area, Delhi NCR · Bangalore [PLACEHOLDER]',
-          jurisdiction_city: s.jurisdiction_city || 'New Delhi',
-          iso_cert_number: s.iso_cert_number || '',
-          epr_registration_number: s.epr_registration_number || 'CPCB/EPR/2024/000000 [PLACEHOLDER]',
-
-          phone: s.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
-          whatsapp: s.whatsapp || '+91 XXXXX XXXXX [PLACEHOLDER]',
-          email: s.email || 'procurement@example.com [PLACEHOLDER]',
-          support_email: s.support_email || 'support@example.com [PLACEHOLDER]',
-          procurement_email: s.procurement_email || 'procurement@example.com [PLACEHOLDER]',
-          business_hours: s.business_hours || 'Monday – Saturday: 9:30 AM – 7:30 PM IST',
-          warehouse_locations: s.warehouse_locations || 'Electronic City Phase 1, Bangalore · Okhla Industrial Area, Delhi NCR · Mumbai, India',
-          support_sla: s.support_sla || '24–48h Hardware Standby Replacement SLA (Subject to SLA Terms)',
-          google_maps_embed_url: s.google_maps_embed_url || '',
-
-          grievance_officer: {
-            name: s.grievance_officer?.name || 'Statutory Grievance Officer [PLACEHOLDER]',
-            designation: s.grievance_officer?.designation || 'Head of Legal & Enterprise Compliance',
-            email: s.grievance_officer?.email || 'grievance@example.com [PLACEHOLDER]',
-            phone: s.grievance_officer?.phone || '+91 XXXXX XXXXX [PLACEHOLDER]',
-            address: s.grievance_officer?.address || s.registered_address || 'Unit No. 101, Legal Grievance Cell, Connaught Place, New Delhi 110001 [PLACEHOLDER]'
-          },
-
-          third_party_disclaimer: s.third_party_disclaimer || '',
-
-          signatory_name: s.signatory_name || 'Authorized Signatory [PLACEHOLDER]',
-          signatory_designation: s.signatory_designation || 'Authorized Commercial Signatory / General Manager',
-          signature_url: s.signature_url || '',
-          company_seal_url: s.company_seal_url || '',
-
-          invoice_prefix: s.invoice_prefix || 'INV',
-          default_gst_rate: s.default_gst_rate || 18,
-          category_gst_rates: s.category_gst_rates && s.category_gst_rates.length > 0 ? s.category_gst_rates : DEFAULT_CATEGORY_GST_RATES,
-
-          bank_details: {
-            bank_name: s.bank_details?.bank_name || 'HDFC Bank Ltd',
-            account_name: s.bank_details?.account_name || 'Demo Infotech Private Limited [PLACEHOLDER]',
-            account_number: s.bank_details?.account_number || '50200000000000',
-            ifsc_code: s.bank_details?.ifsc_code || 'HDFC0000000',
-            branch: s.bank_details?.branch || 'Connaught Place / Electronic City',
-            upi_id: s.bank_details?.upi_id || 'demoinfotech@hdfcbank'
-          },
-
-          legal_version: s.legal_version || '1.0',
-          settings_version: s.settings_version || 1
-        });
-        if (res.data.auditLogs) {
-          setAuditLogs(res.data.auditLogs);
-        }
+        if (active) applySettingsPayload(res.data);
       })
       .catch((err) => {
         console.error('[Admin Settings Error]', err);
         toast.error('Failed to load settings from server');
       })
       .finally(() => {
-        if (isMounted) setLoading(false);
+        if (active) setLoading(false);
       });
-
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, []);
 
@@ -310,7 +248,7 @@ export default function AdminSettings() {
         company_name: settings.brand_name || settings.company_name
       };
 
-      const res = await api.put('/settings', payload);
+      const res = await api.put('/admin/settings', payload);
       if (res.data?.success) {
         await refreshSettings();
         toast.success('Corporate identity saved! All changes are now live across the website without redeployment.');
@@ -334,7 +272,7 @@ export default function AdminSettings() {
 
     setReverting(true);
     try {
-      const res = await api.post('/settings/revert', { log_id: logId });
+      const res = await api.post('/admin/settings/revert', { log_id: logId });
       if (res.data?.success) {
         toast.success('Successfully reverted to previous snapshot!');
         await refreshSettings();
