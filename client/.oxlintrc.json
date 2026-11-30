@@ -1,7 +1,20 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "overrides": [
+    {
+      "files": ["scripts/**/*.js", "vite.config.js"],
+      "env": {
+        "node": true
+      }
+    }
+  ],
   "plugins": ["react", "oxc"],
   "rules": {
+    "no-undef": "error",
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true, "allowExportNames": ["useAuth", "useCart", "useCompany", "useSettings", "getTenureDiscount"] }]
   }

@@ -54,7 +54,7 @@ export function SettingsProvider({ children }) {
 
   useEffect(() => {
     let isMounted = true;
-    api.get('/settings/public')
+    cachedGet('/settings/public', {}, 30_000)
       .then((res) => {
         if (!isMounted || !res.data?.success || !res.data.settings) return;
         setSettings((prev) => ({

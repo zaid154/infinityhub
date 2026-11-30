@@ -15,9 +15,11 @@ export const AuthProvider = ({ children }) => {
 
     const loadUser = async () => {
       try {
-        const res = await api.get('/auth/me');
-        if (res.data.success) {
+        const res = await api.get('/auth/session');
+        if (res.data.success && res.data.authenticated && res.data.user) {
           setUser(res.data.user);
+        } else {
+          setUser(null);
         }
       } catch {
         setUser(null);

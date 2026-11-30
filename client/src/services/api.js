@@ -89,7 +89,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const reqUrl = error.config?.url || '';
-    const isSessionCheck = reqUrl.includes('/auth/me') || reqUrl.includes('/auth/login');
+    const isSessionCheck = reqUrl.includes('/auth/session') || reqUrl.includes('/auth/me') || reqUrl.includes('/auth/login');
     if (error.response && error.response.status === 401 && !isSessionCheck) {
       if (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/dashboard')) {
         window.location.href = '/login?expired=true';

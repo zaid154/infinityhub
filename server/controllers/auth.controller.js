@@ -792,6 +792,14 @@ export const resetPassword = async (req, res, next) => {
   return verifyResetOtp(req, res, next);
 };
 
+export const getSession = async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!req.user) {
+    return res.status(200).json({ success: true, authenticated: false, user: null });
+  }
+  return res.status(200).json({ success: true, authenticated: true, user: req.user });
+};
+
 export const getMe = async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id).select('-password -verification_token -reset_token -reset_token_expiry');

@@ -8,6 +8,7 @@ import {
   forgotPassword,
   resetPassword,
   getMe,
+  getSession,
   updateProfile,
   sendRegisterOtp,
   verifyRegisterOtp,
@@ -15,7 +16,7 @@ import {
   sendResetOtp,
   verifyResetOtp
 } from '../controllers/auth.controller.js';
-import { protect } from '../middleware/auth.js';
+import { protect, optionalAuth } from '../middleware/auth.js';
 import {
   createIpRateLimiter,
   checkDisposableEmail
@@ -59,6 +60,7 @@ router.post('/forgot-password', otpRateLimiter, forgotPassword);
 router.post('/reset-password/:token', verificationRateLimiter, resetPassword);
 
 // Authenticated User Endpoints
+router.get('/session', optionalAuth, getSession);
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 

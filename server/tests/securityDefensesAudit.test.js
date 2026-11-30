@@ -628,6 +628,17 @@ test('/api/health omits NODE_ENV and HttpOnly cookie auth + CSRF protection work
 
     const cookiePair = setCookieHeader.split(';')[0];
 
+    // Unauthenticated /api/auth/session returns 200 authenticated:false; with cookie returns authenticated:true
+    const anonSess = await (await fetch(`${baseUrl}/api/auth/session`)).json();
+    assert.equal(anonSess.authenticated, false);
+    assert.equal(anonSess.user, null);
+
+    const authSessRes = await fetch(`${baseUrl}/api/auth/session`, { headers: { Cookie: cookiePair } });
+    assert.equal(authSessRes.status, 200);
+    const authSess = await authSessRes.json();
+    assert.equal(authSess.authenticated, true);
+    assert.equal(authSess.user.email, 'a@enterprise.test');
+
     // Authenticate purely via HttpOnly cookie without Authorization header
     const meOrdersRes = await fetch(`${baseUrl}/api/orders/my-orders`, {
       headers: { Cookie: cookiePair }
