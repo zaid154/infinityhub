@@ -7,6 +7,7 @@ import {
   isSafeMapsEmbedUrl,
   isValidObjectId,
   pickAllowedFields,
+  sanitizePlainRecord,
   sanitizeString
 } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
@@ -256,6 +257,26 @@ export const updateSettings = async (req, res, next) => {
     const urlValidationError = validateSettingsUrls(updates);
     if (urlValidationError) {
       return res.status(400).json({ success: false, message: urlValidationError });
+    }
+
+    if (updates.grievance_officer !== undefined) {
+      updates.grievance_officer = sanitizePlainRecord(updates.grievance_officer, { maxKeys: 10, maxValueLength: 300 });
+    }
+    if (updates.bank_details !== undefined) {
+      updates.bank_details = sanitizePlainRecord(updates.bank_details, { maxKeys: 10, maxValueLength: 200 });
+    }
+    if (updates.social_links !== undefined) {
+      updates.social_links = sanitizePlainRecord(updates.social_links, { maxKeys: 10, maxValueLength: 300 });
+    }
+    if (Array.isArray(updates.category_gst_rates)) {
+      updates.category_gst_rates = updates.category_gst_rates.slice(0, 30).map((entry) => {
+        const clean = sanitizePlainRecord(entry, { maxKeys: 8, maxValueLength: 250 });
+        if (clean.gst_rate !== undefined) {
+          const rate = Number(clean.gst_rate);
+          clean.gst_rate = Number.isFinite(rate) && rate >= 0 && rate <= 28 ? rate : 18;
+        }
+        return clean;
+      });
     }
 
     // 1. Validation: GSTIN format (if real value provided, not placeholder)

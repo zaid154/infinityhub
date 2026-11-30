@@ -16,6 +16,7 @@ import {
   reserveSaleStockAtomic,
   restoreSaleStockAtomic
 } from '../utils/inventory.js';
+import { isProductionLike } from '../utils/origins.js';
 
 const VALID_ORDER_STATUSES = new Set(['placed', 'confirmed', 'shipped', 'delivered', 'cancelled']);
 const VALID_PAYMENT_STATUSES = new Set(['pending', 'paid', 'failed', 'refunded']);
@@ -129,44 +130,48 @@ export const createOrder = async (req, res, next) => {
     }
 
     const cleanAddress = sanitizeShippingAddress(shipping_address);
+    if (!cleanAddress.street && !cleanAddress.city && !cleanAddress.pincode) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid shipping address with street, city, or pincode is required.'
+      });
+    }
 
     // 100% Server-Enforced Delivery Zone Resolution via cached active zones
     let delivery_charges = 0;
     let matchedZoneId = null;
 
-    if (shipping_address && typeof shipping_address === 'object') {
-      const activeZones = await getCachedActiveDeliveryZones();
-      const pin = (cleanAddress.pincode || '').trim();
-      const city = (cleanAddress.city || '').trim().toLowerCase();
-      const state = (cleanAddress.state || '').trim().toLowerCase();
+    const activeZones = await getCachedActiveDeliveryZones();
+    const pin = (cleanAddress.pincode || '').trim();
+    const city = (cleanAddress.city || '').trim().toLowerCase();
+    const state = (cleanAddress.state || '').trim().toLowerCase();
 
-      let zone = null;
-      if (pin && pin.length >= 2) {
-        zone = activeZones.find((z) =>
-          Array.isArray(z.pincode_prefixes) && z.pincode_prefixes.some((p) => p && pin.startsWith(p.trim()))
-        );
-      }
-      if (!zone && city) {
-        zone = activeZones.find((z) =>
-          Array.isArray(z.cities) && z.cities.some((c) => c && (city === c.trim().toLowerCase() || city.includes(c.trim().toLowerCase())))
-        );
-      }
-      if (!zone && state) {
-        zone = activeZones.find((z) =>
-          Array.isArray(z.states) && z.states.some((s) => s && (state === s.trim().toLowerCase() || state.includes(s.trim().toLowerCase())))
-        );
-      }
-      if (!zone) {
-        zone = activeZones.find((z) =>
-          (z.zone_name || '').toLowerCase().includes('rest of') ||
-          (Array.isArray(z.cities) && z.cities.some((c) => (c || '').toLowerCase().includes('all other')))
-        );
-      }
+    let zone = null;
+    if (pin && pin.length >= 2) {
+      zone = activeZones.find((z) =>
+        Array.isArray(z.pincode_prefixes) && z.pincode_prefixes.some((p) => p && pin.startsWith(p.trim()))
+      );
+    }
+    if (!zone && city) {
+      zone = activeZones.find((z) =>
+        Array.isArray(z.cities) && z.cities.some((c) => c && (city === c.trim().toLowerCase() || city.includes(c.trim().toLowerCase())))
+      );
+    }
+    if (!zone && state) {
+      zone = activeZones.find((z) =>
+        Array.isArray(z.states) && z.states.some((s) => s && (state === s.trim().toLowerCase() || state.includes(s.trim().toLowerCase())))
+      );
+    }
+    if (!zone) {
+      zone = activeZones.find((z) =>
+        (z.zone_name || '').toLowerCase().includes('rest of') ||
+        (Array.isArray(z.cities) && z.cities.some((c) => (c || '').toLowerCase().includes('all other')))
+      );
+    }
 
-      if (zone) {
-        delivery_charges = zone.delivery_charge || 0;
-        matchedZoneId = zone._id;
-      }
+    if (zone) {
+      delivery_charges = zone.delivery_charge || 0;
+      matchedZoneId = zone._id;
     }
 
     if (delivery_charges === 0 && delivery_zone_id && isValidObjectId(String(delivery_zone_id))) {
@@ -268,7 +273,7 @@ export const createOrder = async (req, res, next) => {
       }
     } catch (rzpErr) {
       console.error('[Razorpay Order Error]', rzpErr?.message || rzpErr);
-      if (process.env.NODE_ENV === 'production') {
+      if (isProductionLike()) {
         return res.status(502).json({
           success: false,
           message: 'Payment gateway unavailable. Please try again or use Corporate Purchase Order.'
@@ -277,7 +282,7 @@ export const createOrder = async (req, res, next) => {
     }
 
     if (!razorpay_order_id) {
-      if (process.env.NODE_ENV === 'production') {
+      if (isProductionLike()) {
         return res.status(502).json({
           success: false,
           message: 'Payment gateway could not initialize order. Please try again.'

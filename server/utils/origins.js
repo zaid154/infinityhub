@@ -19,6 +19,21 @@ const normalizeOrigin = (candidate) => {
   }
 };
 
+const HOSTED_RUNTIME_FLAGS = ['RENDER', 'RAILWAY_ENVIRONMENT', 'FLY_APP_NAME', 'VERCEL'];
+
+export const isHostedRuntime = () => HOSTED_RUNTIME_FLAGS.some((flag) => Boolean(process.env[flag]));
+
+/**
+ * Treats production, cloud-hosted runtimes, or unspecified NODE_ENV as production-hardened.
+ * Isolated test suites (NODE_ENV === 'test') and non-hosted local development remain distinguishable.
+ */
+export const isProductionLike = () => {
+  const env = process.env.NODE_ENV;
+  if (env === 'test') return false;
+  if (env === 'production' || isHostedRuntime()) return true;
+  return env !== 'development';
+};
+
 export const getAllowedOrigins = () => {
   const origins = new Set([DEFAULT_PROD_CLIENT]);
 
@@ -32,7 +47,7 @@ export const getAllowedOrigins = () => {
     }
   }
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProductionLike()) {
     for (const devOrigin of DEV_LOCAL_ORIGINS) {
       origins.add(devOrigin);
     }

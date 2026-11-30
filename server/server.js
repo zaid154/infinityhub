@@ -28,8 +28,8 @@ import demandRoutes from './routes/demand.routes.js';
 // Load environment variables
 dotenv.config();
 
-// Fail fast in production if critical cryptographic secrets are missing or weak defaults
-if (process.env.NODE_ENV === 'production') {
+// Fail fast outside isolated tests if critical cryptographic secrets are missing or weak defaults
+if (process.env.NODE_ENV !== 'test') {
   getJwtSecret();
 }
 

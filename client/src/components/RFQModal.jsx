@@ -141,7 +141,7 @@ export default function RFQModal({ isOpen, onClose, initialContext }) {
     const rawNumber = company?.whatsapp || '';
     const digitsOnly = rawNumber.replace(/\D/g, '') || '919876543210';
     const url = `https://wa.me/${digitsOnly}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
     onClose();
   };
 

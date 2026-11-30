@@ -171,7 +171,7 @@ export default function AdminOrders() {
       `Official Proforma / Tax Invoice is available on your corporate dashboard.`;
 
     const dest = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-    window.open(`https://wa.me/${dest}?text=${encodeURIComponent(msg)}`, '_blank');
+    window.open(`https://wa.me/${dest}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
   // Copy helper

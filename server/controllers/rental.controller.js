@@ -80,6 +80,21 @@ export const createRental = async (req, res, next) => {
       });
     }
 
+    const maxPendingRentals = Number(process.env.MAX_PENDING_RENTALS_PER_USER || 5);
+    if (req.user.role !== 'admin') {
+      const pendingRentalCount = await Rental.countDocuments({
+        user: req.user._id,
+        payment_status: 'pending',
+        status: { $ne: 'cancelled' }
+      });
+      if (pendingRentalCount >= maxPendingRentals) {
+        return res.status(429).json({
+          success: false,
+          message: 'Pending rental lease limit reached. Please settle an existing agreement or contact procurement.'
+        });
+      }
+    }
+
     // Reserve rental fleet units atomically BEFORE creating lease record
     const reservedProduct = await reserveRentalStockAtomic(product._id, reqQty);
     if (!reservedProduct) {

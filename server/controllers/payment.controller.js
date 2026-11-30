@@ -5,6 +5,7 @@ import razorpayInstance from '../config/razorpay.js';
 import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
 import { reserveSaleStockAtomic } from '../utils/inventory.js';
+import { isProductionLike } from '../utils/origins.js';
 
 // Constant-time string comparison helper to prevent timing attacks
 const safeCompare = (a, b) => {
@@ -279,7 +280,7 @@ export const verifyPayment = async (req, res, next) => {
             });
           }
         }
-      } else if (process.env.NODE_ENV === 'production') {
+      } else if (isProductionLike()) {
         return res.status(502).json({
           success: false,
           message: 'Payment gateway verification client is not configured.'
@@ -287,7 +288,7 @@ export const verifyPayment = async (req, res, next) => {
       }
     } catch (fetchErr) {
       console.warn('[Payment Gateway Fetch Notice]:', fetchErr?.message || fetchErr);
-      if (process.env.NODE_ENV === 'production') {
+      if (isProductionLike()) {
         return res.status(502).json({
           success: false,
           message: 'Unable to confirm payment settlement with Razorpay right now. Please retry shortly.'

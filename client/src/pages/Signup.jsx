@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/SettingsContext';
 import BrandLogo from '../components/BrandLogo';
+import { getSafeRedirectPath } from '../utils/safeRedirect';
 
 // Custom Luxury Dropdown Component matching brand theme
 function LuxurySelect({ value, onChange, options, icon: Icon, placeholder = 'Select option' }) {
@@ -216,7 +217,7 @@ export default function Signup() {
 
     if (res.success) {
       const queryParams = new URLSearchParams(location.search);
-      const redirect = queryParams.get('redirect') || '/dashboard';
+      const redirect = getSafeRedirectPath(queryParams.get('redirect'), '/dashboard');
       navigate(redirect);
     } else {
       setOtpError(res.message || 'Invalid or expired verification code.');

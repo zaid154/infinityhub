@@ -1,3 +1,5 @@
+import { isProductionLike } from '../utils/origins.js';
+
 export const errorHandler = (err, req, res, next) => {
   if (process.env.NODE_ENV !== 'test') {
     console.error('[Server Error]', err?.message || err);
@@ -47,13 +49,14 @@ export const errorHandler = (err, req, res, next) => {
     statusCode = 400;
   }
 
-  if (statusCode >= 500 && process.env.NODE_ENV === 'production') {
+  const hideInternalDetails = isProductionLike() || process.env.NODE_ENV === 'test';
+  if (statusCode >= 500 && hideInternalDetails) {
     message = 'Internal Server Error';
   }
 
   res.status(statusCode).json({
     success: false,
     message,
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack
+    stack: hideInternalDetails ? null : err.stack
   });
 };

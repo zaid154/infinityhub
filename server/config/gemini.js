@@ -34,7 +34,7 @@ export const generateWithFallback = async (prompt) => {
         }
       } catch (err) {
         lastError = err;
-        console.warn(`[Gemini Model ${m} Key ${key.slice(0, 8)}] error:`, err.message);
+        console.warn(`[Gemini Model ${m} KeySlot #${keys.indexOf(key) + 1}] error:`, err.message);
       }
     }
   }

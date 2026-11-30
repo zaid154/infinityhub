@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -9,7 +10,7 @@ let cachedTransporter = null;
 let lastConfigHash = '';
 let cachedBrevoSender = null; // { apiKey, email, expiresAt }
 
-const DEFAULT_BREVO_SENDER = 'zaidm1323@gmail.com';
+const DEFAULT_BREVO_SENDER = 'noreply@demoinfotech.in';
 
 /**
  * Dynamically resolves a validated active sender in the Brevo account.
@@ -61,7 +62,7 @@ export async function resolveBrevoSender(apiKey) {
     }
   }
 
-  return (process.env.ADMIN_EMAIL || DEFAULT_BREVO_SENDER).trim();
+  return (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || process.env.ADMIN_EMAIL || DEFAULT_BREVO_SENDER).trim();
 }
 
 /**
@@ -208,7 +209,7 @@ export const sendTransactionalEmail = async ({
             text: text || '',
             html,
             headers: {
-              'X-Entity-Ref-ID': `${Date.now()}-${Math.random().toString(36).substring(7)}`,
+              'X-Entity-Ref-ID': `${Date.now()}-${crypto.randomUUID()}`,
               'X-Mailer': 'DemoInfotech-Engine'
             }
           });

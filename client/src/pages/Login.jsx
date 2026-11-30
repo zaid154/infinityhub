@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/SettingsContext';
 import BrandLogo from '../components/BrandLogo';
+import { getSafeRedirectPath } from '../utils/safeRedirect';
 
 export default function Login() {
   const { login, resendVerification } = useAuth();
@@ -56,7 +57,7 @@ export default function Login() {
         navigate('/admin');
       } else {
         const queryParams = new URLSearchParams(location.search);
-        const redirect = queryParams.get('redirect') || '/dashboard';
+        const redirect = getSafeRedirectPath(queryParams.get('redirect'), '/dashboard');
         navigate(redirect);
       }
     } else if (result.isUnverified) {

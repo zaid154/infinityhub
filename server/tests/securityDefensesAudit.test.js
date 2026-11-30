@@ -28,11 +28,17 @@ const { default: OtpToken } = await import('../models/OtpToken.js');
 const { generateToken, getJwtSecret } = await import('../utils/generateToken.js');
 const { getFrontendUrl } = await import('../controllers/auth.controller.js');
 const { detectMediaSignature } = await import('../middleware/upload.js');
-const { escapeHtml, escapeRegex, isSafeHttpUrl, isSafeMapsEmbedUrl } = await import('../middleware/validate.js');
+const { escapeHtml, escapeRegex, isSafeHttpUrl, isSafeMapsEmbedUrl, sanitizePlainRecord } = await import('../middleware/validate.js');
+const { isProductionLike, getAllowedOrigins } = await import('../utils/origins.js');
+const { errorHandler } = await import('../middleware/errorHandler.js');
 const { generateOtp, hashWithPepper } = await import('../middleware/securityMiddleware.js');
 const { reserveSaleStockAtomic } = await import('../utils/inventory.js');
-const { updateRentalStatus } = await import('../controllers/rental.controller.js');
-const { appCache } = await import('../utils/cache.js');
+const { createOrder } = await import('../controllers/order.controller.js');
+const { createRental, updateRentalStatus } = await import('../controllers/rental.controller.js');
+const { verifyPayment } = await import('../controllers/payment.controller.js');
+const { getProducts } = await import('../controllers/product.controller.js');
+const { appCache, invalidateCatalogCaches, invalidateDeliveryCaches } = await import('../utils/cache.js');
+const { getSafeRedirectPath } = await import('../../client/src/utils/safeRedirect.js');
 
 const userAId = new mongoose.Types.ObjectId();
 const userBId = new mongoose.Types.ObjectId();
@@ -657,6 +663,29 @@ test('/api/health omits NODE_ENV and HttpOnly cookie auth + CSRF protection work
     });
     assert.equal(csrfBlockedRes.status, 403);
 
+    // Headerless cookie-authenticated POST without Origin, Referer, or X-Requested-With must also be blocked
+    const headerlessCsrfBlockedRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair
+      },
+      body: JSON.stringify({ items: [] })
+    });
+    assert.equal(headerlessCsrfBlockedRes.status, 403);
+
+    // Cookie POST carrying X-Requested-With passes CSRF guard even without Origin/Referer
+    const xhrAllowedRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({ items: [] })
+    });
+    assert.equal(xhrAllowedRes.status, 400);
+
     // Allowlisted origin proceeds past CSRF check into normal controller validation
     const csrfAllowedRes = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
@@ -682,5 +711,323 @@ test('/api/health omits NODE_ENV and HttpOnly cookie auth + CSRF protection work
     else userA.comparePassword = origCompare;
     Order.find = origOrderFind;
     Order.countDocuments = origOrderCount;
+  }
+});
+
+test('Red-Team Defenses: Hosted fail-closed runtime, edge CSP headers, public rate limits, input sanitization, and rental/order quotas', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  // 1. Hosted runtime detection & CORS/errorHandler fail-closed behavior even if NODE_ENV=development
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevRender = process.env.RENDER;
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  try {
+    process.env.NODE_ENV = 'development';
+    process.env.RENDER = 'true';
+    assert.equal(isProductionLike(), true, 'Cloud runtime with NODE_ENV=development must be treated as production-like');
+    const prodOrigins = getAllowedOrigins();
+    assert.equal(prodOrigins.includes('http://localhost:5173'), false, 'Localhost dev origins must not be allowed in hosted runtime');
+
+    // errorHandler must hide internal stack/message under hosted runtime
+    let errStatus = 0;
+    let errJson = null;
+    const mockRes = {
+      statusCode: 200,
+      status(code) {
+        errStatus = code;
+        return this;
+      },
+      json(payload) {
+        errJson = payload;
+        return this;
+      }
+    };
+    errorHandler(new Error('sensitive-db-connection-string-leak'), {}, mockRes, () => {});
+    assert.equal(errStatus, 500);
+    assert.equal(errJson.message, 'Internal Server Error');
+    assert.equal(errJson.stack, null);
+
+    // verifyPayment fails closed (502) if gateway lookup throws under hosted runtime regardless of NODE_ENV
+    const rzpOrderId = 'order_test_failclosed_1';
+    const rzpPaymentId = 'pay_test_failclosed_1';
+    const sig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+      .update(`${rzpOrderId}|${rzpPaymentId}`)
+      .digest('hex');
+
+    const { default: razorpayClient } = await import('../config/razorpay.js');
+    const origOrders = razorpayClient.orders;
+    const origPayments = razorpayClient.payments;
+    const origOrderFindById = Order.findById;
+    try {
+      Order.findById = async () => ({
+        _id: orderAId,
+        user: userAId,
+        razorpay_order_id: rzpOrderId,
+        payment_status: 'pending',
+        grand_total: 1000
+      });
+      razorpayClient.payments = {
+        fetch: async () => {
+          throw new Error('Gateway network failure');
+        }
+      };
+
+      let verifyStatus = 0;
+      let verifyBody = null;
+      await verifyPayment(
+        {
+          user: { _id: userAId, role: 'customer' },
+          headers: { 'user-agent': 'audit-test' },
+          ip: '127.0.0.1',
+          body: {
+            order_id: orderAId.toString(),
+            razorpay_order_id: rzpOrderId,
+            razorpay_payment_id: rzpPaymentId,
+            razorpay_signature: sig
+          }
+        },
+        {
+          status(code) {
+            verifyStatus = code;
+            return this;
+          },
+          json(payload) {
+            verifyBody = payload;
+            return this;
+          }
+        },
+        (err) => {
+          throw err;
+        }
+      );
+      assert.equal(verifyStatus, 502, 'Hosted runtime payment verification must fail closed on gateway fetch error');
+      assert.equal(verifyBody.success, false);
+
+      // createOrder Razorpay init failure must fail closed (502) in hosted runtime
+      const origProdFind = Product.find;
+      const origZonesFind = DeliveryZone.find;
+      try {
+        Product.find = async () => [
+          {
+            _id: productId,
+            title: 'Enterprise Laptop',
+            is_active: true,
+            available_for: 'both',
+            sale_price: 45000,
+            sale_stock: 5,
+            gst_rate: 18
+          }
+        ];
+        DeliveryZone.find = () => ({
+          sort: () => ({
+            lean: async () => [{ _id: new mongoose.Types.ObjectId(), zone_name: 'Rest of India', delivery_charge: 500, is_active: true }]
+          })
+        });
+        invalidateDeliveryCaches();
+        razorpayClient.orders = {
+          create: async () => {
+            throw new Error('Razorpay create timeout');
+          }
+        };
+
+        let orderStatus = 0;
+        await createOrder(
+          {
+            user: { _id: userAId, role: 'customer' },
+            headers: { 'user-agent': 'audit-test' },
+            ip: '127.0.0.1',
+            body: {
+              items: [{ product_id: productId.toString(), quantity: 1 }],
+              shipping_address: { street: '42 Tech Park', city: 'Bengaluru', pincode: '560100' },
+              payment_method: 'razorpay'
+            }
+          },
+          {
+            status(code) {
+              orderStatus = code;
+              return this;
+            },
+            json() {
+              return this;
+            }
+          },
+          (err) => {
+            throw err;
+          }
+        );
+        assert.equal(orderStatus, 502);
+      } finally {
+        Product.find = origProdFind;
+        DeliveryZone.find = origZonesFind;
+      }
+    } finally {
+      razorpayClient.orders = origOrders;
+      razorpayClient.payments = origPayments;
+      Order.findById = origOrderFindById;
+    }
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevRender === undefined) delete process.env.RENDER;
+    else process.env.RENDER = prevRender;
+    process.env.RAZORPAY_KEY_SECRET = prevSecret;
+  }
+
+  // 2. Vercel static deployment configs must enforce framing, HSTS, and CSP without unsafe-inline scripts
+  const { fileURLToPath } = await import('node:url');
+  for (const cfgUrl of [
+    new URL('../../vercel.json', import.meta.url),
+    new URL('../../client/vercel.json', import.meta.url)
+  ]) {
+    const cfgPath = fileURLToPath(cfgUrl);
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.ok(Array.isArray(cfg.headers) && cfg.headers.length > 0, `${cfgPath} must configure HTTP headers`);
+    const hdrMap = new Map(cfg.headers[0].headers.map((h) => [h.key, h.value]));
+    assert.equal(hdrMap.get('X-Frame-Options'), 'DENY');
+    assert.equal(hdrMap.get('X-Content-Type-Options'), 'nosniff');
+    assert.ok(hdrMap.get('Content-Security-Policy').includes("frame-ancestors 'none'"));
+    assert.equal(hdrMap.get('Content-Security-Policy').includes("script-src 'self' 'unsafe-inline'"), false);
+  }
+
+  // 3. Open-redirect helper must block external and protocol-relative redirect paths
+  assert.equal(getSafeRedirectPath('/cart?step=2'), '/cart?step=2');
+  assert.equal(getSafeRedirectPath('//evil-attacker.example/login'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/\\evil-attacker.example'), '/dashboard');
+  assert.equal(getSafeRedirectPath('https://evil-attacker.example'), '/dashboard');
+  assert.equal(getSafeRedirectPath('javascript:alert(1)'), '/dashboard');
+
+  // 4. sanitizePlainRecord removes operator, dot-notation, and prototype keys; getProducts normalizes price cache keys
+  const sanitized = sanitizePlainRecord({
+    processor: '  Core i7\0 ',
+    $where: 'bad',
+    'specs.nested': 'dot',
+    __proto__: { admin: true },
+    constructor: 'bad',
+    ram_gb: 32
+  });
+  assert.equal(sanitized.processor, 'Core i7');
+  assert.equal(sanitized.ram_gb, 32);
+  assert.equal(Object.prototype.hasOwnProperty.call(sanitized, '$where'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sanitized, 'specs.nested'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sanitized, 'constructor'), false);
+
+  const origProdFind = Product.find;
+  const origProdCount = Product.countDocuments;
+  let productDbCalls = 0;
+  try {
+    invalidateCatalogCaches();
+    Product.find = () => {
+      productDbCalls++;
+      return {
+        sort: () => ({
+          skip: () => ({
+            limit: () => ({
+              lean: async () => []
+            })
+          })
+        })
+      };
+    };
+    Product.countDocuments = async () => 0;
+
+    const sendReq = async (query) =>
+      getProducts(
+        { query },
+        { set() {}, status() { return this; }, json() { return this; } },
+        (e) => { throw e; }
+      );
+    await sendReq({ minPrice: { $ne: '1' } });
+    await sendReq({ minPrice: 'not-a-number' });
+    assert.equal(productDbCalls, 1, 'Invalid/object price filters must collapse to same normalized cache key');
+  } finally {
+    Product.find = origProdFind;
+    Product.countDocuments = origProdCount;
+  }
+
+  // 5. createOrder rejects missing shipping_address; createRental enforces pending lease quota before locking stock
+  try {
+    Product.find = async () => [
+      {
+        _id: productId,
+        title: 'Enterprise Laptop',
+        is_active: true,
+        available_for: 'both',
+        sale_price: 45000,
+        sale_stock: 5,
+        gst_rate: 18
+      }
+    ];
+    let noAddrStatus = 0;
+    await createOrder(
+      {
+        user: { _id: userAId, role: 'customer' },
+        headers: {},
+        ip: '127.0.0.1',
+        body: { items: [{ product_id: productId.toString(), quantity: 1 }], payment_method: 'po' }
+      },
+      { status(code) { noAddrStatus = code; return this; }, json() { return this; } },
+      (e) => { throw e; }
+    );
+    assert.equal(noAddrStatus, 400, 'Order creation without shipping address must be rejected');
+  } finally {
+    Product.find = origProdFind;
+  }
+
+  const { default: Rental } = await import('../models/Rental.js');
+  const origProdFindById = Product.findById;
+  const origRentalCount = Rental.countDocuments;
+  try {
+    Product.findById = async () => ({
+      _id: productId,
+      title: 'Enterprise Laptop',
+      is_active: true,
+      available_for: 'both',
+      rental_price_monthly: 2000,
+      rental_stock: 10
+    });
+    Rental.countDocuments = async () => 5;
+    let capStatus = 0;
+    await createRental(
+      {
+        user: { _id: userAId, role: 'customer' },
+        headers: {},
+        ip: '127.0.0.1',
+        body: { product_id: productId.toString(), quantity: 1, tenure: '6_months' }
+      },
+      { status(code) { capStatus = code; return this; }, json() { return this; } },
+      (e) => { throw e; }
+    );
+    assert.equal(capStatus, 429, 'Customer exceeding max pending rental leases must receive HTTP 429');
+  } finally {
+    Product.findById = origProdFindById;
+    Rental.countDocuments = origRentalCount;
+  }
+
+  // 6. Public POST /api/inquiries enforces per-route IP rate limit (max 10 / 15m)
+  const { default: Inquiry } = await import('../models/Inquiry.js');
+  const origInqCreate = Inquiry.create;
+  const prevAdminEmail = process.env.ADMIN_EMAIL;
+  delete process.env.ADMIN_EMAIL;
+  Inquiry.create = async (doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc });
+  try {
+    for (let i = 0; i < 10; i++) {
+      const okInq = await fetch(`${baseUrl}/api/inquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ company_name: 'Audit Co', contact_person: 'Tester', phone: '+919800000000' })
+      });
+      assert.equal(okInq.status, 201);
+    }
+    const throttledInq = await fetch(`${baseUrl}/api/inquiries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ company_name: 'Audit Co', contact_person: 'Tester', phone: '+919800000000' })
+    });
+    assert.equal(throttledInq.status, 429);
+    assert.ok(throttledInq.headers.get('retry-after'));
+  } finally {
+    Inquiry.create = origInqCreate;
+    if (prevAdminEmail !== undefined) process.env.ADMIN_EMAIL = prevAdminEmail;
   }
 });

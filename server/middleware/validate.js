@@ -119,3 +119,61 @@ export const sanitizeString = (value, maxLength = 500) => {
 export const isNonEmptyString = (value, maxLength = 500) => {
   return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLength;
 };
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Sanitizes untrusted plain key/value objects (e.g. specs, settings sub-records):
+ * drops prototype-pollution and MongoDB operator/dot keys and clamps depth, key count, and lengths.
+ */
+export const sanitizePlainRecord = (
+  source,
+  { maxKeys = 25, maxKeyLength = 60, maxValueLength = 300, maxDepth = 1, _depth = 0 } = {}
+) => {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    return {};
+  }
+
+  const result = {};
+  let count = 0;
+
+  for (const [rawKey, rawVal] of Object.entries(source)) {
+    if (count >= maxKeys) break;
+    if (typeof rawKey !== 'string') continue;
+
+    const cleanKey = sanitizeString(rawKey, maxKeyLength);
+    if (!cleanKey || DANGEROUS_KEYS.has(cleanKey) || cleanKey.startsWith('$') || cleanKey.includes('.')) {
+      continue;
+    }
+
+    if (typeof rawVal === 'string') {
+      result[cleanKey] = sanitizeString(rawVal, maxValueLength);
+      count++;
+    } else if (typeof rawVal === 'number') {
+      if (Number.isFinite(rawVal)) {
+        result[cleanKey] = rawVal;
+        count++;
+      }
+    } else if (typeof rawVal === 'boolean') {
+      result[cleanKey] = rawVal;
+      count++;
+    } else if (Array.isArray(rawVal)) {
+      result[cleanKey] = rawVal
+        .slice(0, 20)
+        .filter((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
+        .map((item) => (typeof item === 'string' ? sanitizeString(item, maxValueLength) : item));
+      count++;
+    } else if (rawVal && typeof rawVal === 'object' && _depth < maxDepth) {
+      result[cleanKey] = sanitizePlainRecord(rawVal, {
+        maxKeys: Math.min(maxKeys, 12),
+        maxKeyLength,
+        maxValueLength,
+        maxDepth,
+        _depth: _depth + 1
+      });
+      count++;
+    }
+  }
+
+  return result;
+};

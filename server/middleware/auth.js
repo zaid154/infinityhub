@@ -31,9 +31,11 @@ const getCookieAttributes = (req) => {
   let isCrossSiteDirect = false;
   if (isHttps && originHeader) {
     try {
-      const originHost = new URL(originHeader).hostname;
-      const proxyHost = (typeof req?.headers?.['x-forwarded-host'] === 'string' && req.headers['x-forwarded-host']) || req?.hostname || '';
-      isCrossSiteDirect = Boolean(originHost && proxyHost && !proxyHost.includes(originHost));
+      const originHost = new URL(originHeader).hostname.toLowerCase();
+      const rawForwardedHost = typeof req?.headers?.['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : '';
+      const rawHost = rawForwardedHost || (typeof req?.hostname === 'string' ? req.hostname : '');
+      const proxyHostname = rawHost.split(',')[0].split(':')[0].trim().toLowerCase();
+      isCrossSiteDirect = Boolean(originHost && proxyHostname && proxyHostname !== originHost);
     } catch {
       isCrossSiteDirect = false;
     }
@@ -81,9 +83,6 @@ const isOriginAllowedForCookieMutation = (req) => {
   }
   const origin = req.headers.origin;
   const referer = req.headers.referer;
-  if (!origin && !referer) {
-    return true;
-  }
   const allowedSet = new Set(getAllowedOrigins());
   if (origin) {
     try {
@@ -99,7 +98,8 @@ const isOriginAllowedForCookieMutation = (req) => {
       return false;
     }
   }
-  return false;
+  // When both Origin and Referer are omitted (e.g. privacy proxies), require non-simple XHR header
+  return String(req.headers['x-requested-with'] || '').toLowerCase() === 'xmlhttprequest';
 };
 
 const isSessionValidForUser = (decoded, user) => {

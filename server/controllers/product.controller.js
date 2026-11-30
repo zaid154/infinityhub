@@ -8,6 +8,7 @@ import {
   isValidObjectId,
   parsePagination,
   pickAllowedFields,
+  sanitizePlainRecord,
   sanitizeString
 } from '../middleware/validate.js';
 
@@ -67,6 +68,15 @@ export const getProducts = async (req, res, next) => {
     const cleanAvail = typeof available_for === 'string' ? available_for.trim() : '';
     const cleanSort = typeof sort === 'string' ? sort.trim() : '';
 
+    const parseOptionalPrice = (raw) => {
+      if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+      if (typeof raw === 'string' && !raw.trim()) return null;
+      const num = Number(raw);
+      return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : null;
+    };
+    const parsedMin = parseOptionalPrice(minPrice);
+    const parsedMax = parseOptionalPrice(maxPrice);
+
     const cacheKey = buildCacheKey('products', {
       category: cleanCategory,
       brand: cleanBrand,
@@ -74,8 +84,8 @@ export const getProducts = async (req, res, next) => {
       available_for: cleanAvail,
       search: cleanSearch,
       sort: cleanSort,
-      minPrice,
-      maxPrice,
+      minPrice: parsedMin,
+      maxPrice: parsedMax,
       page,
       limit
     });
@@ -101,15 +111,10 @@ export const getProducts = async (req, res, next) => {
           });
         }
 
-        const parsedMin = minPrice !== undefined && minPrice !== '' ? Number(minPrice) : null;
-        const parsedMax = maxPrice !== undefined && maxPrice !== '' ? Number(maxPrice) : null;
-        if (
-          (parsedMin !== null && Number.isFinite(parsedMin) && parsedMin >= 0) ||
-          (parsedMax !== null && Number.isFinite(parsedMax) && parsedMax >= 0)
-        ) {
+        if (parsedMin !== null || parsedMax !== null) {
           const priceFilter = {};
-          if (parsedMin !== null && Number.isFinite(parsedMin) && parsedMin >= 0) priceFilter.$gte = parsedMin;
-          if (parsedMax !== null && Number.isFinite(parsedMax) && parsedMax >= 0) priceFilter.$lte = parsedMax;
+          if (parsedMin !== null) priceFilter.$gte = parsedMin;
+          if (parsedMax !== null) priceFilter.$lte = parsedMax;
           andConditions.push({ sale_price: priceFilter });
         }
 
@@ -333,7 +338,7 @@ export const createProduct = async (req, res, next) => {
       sale_stock: parsedSaleStock,
       rental_stock: parsedRentalStock,
       images: sanitizeImages(images),
-      specs: specs && typeof specs === 'object' && !Array.isArray(specs) ? specs : {},
+      specs: sanitizePlainRecord(specs, { maxKeys: 30, maxValueLength: 300 }),
       gst_rate: finalGstRate,
       is_featured: Boolean(is_featured),
       is_hot_deal: Boolean(is_hot_deal)
@@ -382,6 +387,9 @@ export const updateProduct = async (req, res, next) => {
     }
     if (updates.images !== undefined) {
       updates.images = sanitizeImages(updates.images);
+    }
+    if (updates.specs !== undefined) {
+      updates.specs = sanitizePlainRecord(updates.specs, { maxKeys: 30, maxValueLength: 300 });
     }
 
     for (const numField of ['sale_price', 'rental_price_monthly', 'stock_quantity', 'sale_stock', 'rental_stock']) {
