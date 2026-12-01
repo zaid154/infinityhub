@@ -4,6 +4,7 @@ import { Package, Plus, Search, Edit2, Trash2, ExternalLink } from 'lucide-react
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import ThemeSelect from '../../components/ThemeSelect';
+import { getSafeImageUrl } from '../../utils/imageHelper';
 
 const formatCondition = (cond) => {
   if (!cond) return 'Grade A+';
@@ -145,8 +146,8 @@ export default function AdminProducts() {
                       <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-lg bg-slate-100 p-1 flex items-center justify-center shrink-0 border border-slate-200">
                           <img
-                            src={p.images?.[0]?.url || 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=100&auto=format&fit=crop&q=80'}
-                            alt=""
+                            src={getSafeImageUrl(p, { width: 160 })}
+                            alt={p.title || ''}
                             className="max-h-full object-contain"
                           />
                         </div>

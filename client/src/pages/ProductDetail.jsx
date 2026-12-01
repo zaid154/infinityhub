@@ -160,11 +160,18 @@ export default function ProductDetail() {
                 title={m.type === 'video' ? `Video Clip #${idx + 1}` : `Photo Angle #${idx + 1}`}
               >
                 {m.type === 'video' ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 rounded-lg text-white">
-                    <div className="w-5 h-5 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center text-[9px] font-bold shadow-xs">
+                  <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 rounded-lg text-white relative overflow-hidden">
+                    {m.poster && (
+                      <img
+                        src={m.poster}
+                        alt={`Video clip ${idx + 1}`}
+                        className="absolute inset-0 w-full h-full object-cover opacity-75"
+                      />
+                    )}
+                    <div className="relative z-10 w-5 h-5 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center text-[9px] font-bold shadow-xs">
                       ▶
                     </div>
-                    <span className="text-[7.5px] font-bold uppercase tracking-wider mt-0.5 text-[#D4A24C]">Video</span>
+                    <span className="relative z-10 text-[7.5px] font-bold uppercase tracking-wider mt-0.5 text-[#D4A24C]">Video</span>
                   </div>
                 ) : (
                   <img
@@ -202,8 +209,9 @@ export default function ProductDetail() {
               <video
                 key={currentMedia.url}
                 src={currentMedia.url}
+                poster={currentMedia.poster || undefined}
+                preload="metadata"
                 controls
-                autoPlay
                 muted
                 playsInline
                 className="max-h-full max-w-full rounded-2xl object-contain shadow-lg bg-black/10"

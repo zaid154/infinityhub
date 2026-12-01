@@ -23,7 +23,7 @@ import {
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import InvoiceModal from '../../components/InvoiceModal';
-import { getSafeImageUrl } from '../../utils/imageHelper';
+import { DEFAULT_HARDWARE_PLACEHOLDER, getSafeImageUrl } from '../../utils/imageHelper';
 import { useCompany } from '../../context/SettingsContext';
 
 export default function AdminOrders() {
@@ -817,7 +817,8 @@ export default function AdminOrders() {
                             alt={item.title}
                             className="w-12 h-12 object-contain rounded-xl bg-[#FAF7F2] border border-slate-200 p-1 shrink-0"
                             onError={(e) => {
-                              e.target.src = '/products/real-thinkpad-t14-transparent.png';
+                              e.target.onerror = null;
+                              e.target.src = DEFAULT_HARDWARE_PLACEHOLDER;
                             }}
                           />
                           <div className="min-w-0">

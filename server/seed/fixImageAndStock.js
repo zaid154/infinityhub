@@ -11,17 +11,18 @@ async function fixData() {
     await mongoose.connect(process.env.MONGO_URI);
     console.log('Connected to MongoDB...');
 
-    // 1. Fix HP EliteBook: Replace lady photo with actual hardware photo
+    // 1. Fix HP EliteBook: Set Cloudinary WebP hardware asset
     const elite = await Product.findOne({ title: /EliteBook/i });
     if (elite) {
       elite.images = [
         {
-          url: '/products/commercial-elite.png',
-          public_id: 'sample_elite840_hardware'
+          url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119451/technova-hardware/catalog/seed-commercial-elite.webp',
+          public_id: 'technova-hardware/catalog/seed-commercial-elite',
+          resource_type: 'image'
         }
       ];
       await elite.save();
-      console.log('Fixed HP EliteBook image: set to /products/commercial-elite.png');
+      console.log('Fixed HP EliteBook image: set to Cloudinary WebP asset');
     }
 
     // 2. Fix RTX 3060: Restore rental stock so it can be rented

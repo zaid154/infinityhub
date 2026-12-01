@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -20,7 +20,12 @@ import {
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import ThemeSelect from '../../components/ThemeSelect';
-import { isVideoUrl } from '../../utils/imageHelper';
+import { getVideoPosterUrl, isVideoUrl } from '../../utils/imageHelper';
+import {
+  convertImageToWebP,
+  formatFileSize,
+  uploadVideoDirectToCloudinary
+} from '../../utils/mediaOptimizer';
 import { SPEC_PRESETS, PRESET_OPTIONS, formatSpecLabel } from '../../constants/productPresets';
 
 export default function AdminProductForm() {
@@ -79,6 +84,8 @@ export default function AdminProductForm() {
   const [activeSpecPreset, setActiveSpecPreset] = useState('laptop');
 
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState('');
+  const sessionUploadedRef = useRef(new Set());
   const [generatingAI, setGeneratingAI] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loadingData, setLoadingData] = useState(isEdit);
@@ -177,42 +184,93 @@ export default function AdminProductForm() {
     }
   }, [id, isEdit]);
 
-  // Handle Multi-media (photos + videos) upload to Cloudinary
+  // Handle Multi-media: convert photos to compact WebP, stream videos directly to Cloudinary
   const handleMediaUpload = async (e) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
 
-    const data = new FormData();
-    for (let i = 0; i < files.length; i++) {
-      data.append('images', files[i]);
+    const imageFiles = selectedFiles.filter((f) => !f.type?.toLowerCase().startsWith('video/'));
+    const videoFiles = selectedFiles.filter((f) => f.type?.toLowerCase().startsWith('video/'));
+
+    for (const vid of videoFiles) {
+      if (vid.size > 60 * 1024 * 1024) {
+        toast.error(`Video "${vid.name}" exceeds the 60 MB limit.`);
+        e.target.value = null;
+        return;
+      }
     }
 
     setUploadingImages(true);
-    try {
-      const res = await api.post('/upload/images', data, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+    const newlyAddedMedia = [];
 
-      if (res.data.success) {
-        const uploadedMedia = (res.data.images || []).map((item) => {
-          const isVid = item.resource_type === 'video' || isVideoUrl(item.url);
-          return {
-            url: item.url,
-            public_id: item.public_id || '',
-            resource_type: isVid ? 'video' : 'image'
-          };
+    try {
+      if (imageFiles.length > 0) {
+        setUploadStatusText(`Converting ${imageFiles.length} photo(s) to WebP...`);
+        const converted = await Promise.all(imageFiles.map((f) => convertImageToWebP(f)));
+        const originalBytes = converted.reduce((acc, item) => acc + item.originalSize, 0);
+        const optimizedBytes = converted.reduce((acc, item) => acc + item.optimizedSize, 0);
+
+        const data = new FormData();
+        converted.forEach((item) => data.append('images', item.file));
+
+        setUploadStatusText('Uploading WebP photo(s) to Cloudinary...');
+        const res = await api.post('/upload/images', data, {
+          headers: { 'Content-Type': 'multipart/form-data' }
         });
 
+        if (res.data?.success) {
+          (res.data.images || []).forEach((item) => {
+            if (item.public_id) sessionUploadedRef.current.add(item.public_id);
+            newlyAddedMedia.push({
+              url: item.url,
+              public_id: item.public_id || '',
+              resource_type: item.resource_type === 'video' || isVideoUrl(item.url) ? 'video' : 'image'
+            });
+          });
+          if (originalBytes > optimizedBytes) {
+            toast.success(
+              `Uploaded ${converted.length} WebP photo(s): ${formatFileSize(originalBytes)} -> ${formatFileSize(optimizedBytes)}`
+            );
+          } else {
+            toast.success(`${converted.length} photo(s) uploaded to Cloudinary!`);
+          }
+        }
+      }
+
+      for (let i = 0; i < videoFiles.length; i++) {
+        const videoFile = videoFiles[i];
+        setUploadStatusText(`Preparing secure video upload (${i + 1}/${videoFiles.length})...`);
+        const sigRes = await api.post('/upload/signature', {
+          resource_type: 'video',
+          fileSize: videoFile.size
+        });
+
+        const uploadedVideo = await uploadVideoDirectToCloudinary(videoFile, sigRes.data, (pct) => {
+          setUploadStatusText(`Uploading video ${i + 1}/${videoFiles.length} to Cloudinary (${pct}%)...`);
+        });
+
+        if (uploadedVideo.public_id) {
+          sessionUploadedRef.current.add(uploadedVideo.public_id);
+        }
+        newlyAddedMedia.push({
+          url: uploadedVideo.url,
+          public_id: uploadedVideo.public_id || '',
+          resource_type: 'video'
+        });
+        toast.success(`Video "${videoFile.name}" uploaded & queued for fast playback!`);
+      }
+
+      if (newlyAddedMedia.length > 0) {
         setFormData((prev) => ({
           ...prev,
-          images: [...prev.images, ...uploadedMedia]
+          images: [...prev.images, ...newlyAddedMedia]
         }));
-        toast.success(`${uploadedMedia.length} media file(s) (photo/video) uploaded to Cloudinary!`);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Media upload failed.');
+      toast.error(err.response?.data?.message || err.message || 'Media upload failed.');
     } finally {
       setUploadingImages(false);
+      setUploadStatusText('');
       e.target.value = null;
     }
   };
@@ -259,11 +317,28 @@ export default function AdminProductForm() {
     toast.success('Set as primary cover media!');
   };
 
-  const handleRemoveImage = (index) => {
+  const handleRemoveImage = async (index) => {
+    const target = formData.images[index];
     setFormData((prev) => ({
       ...prev,
       images: prev.images.filter((_, i) => i !== index)
     }));
+
+    // Unsaved uploads from this session can be purged from Cloudinary immediately;
+    // already-saved media is cleaned up when "Update Hardware" commits cleanly.
+    if (target?.public_id && sessionUploadedRef.current.has(target.public_id)) {
+      sessionUploadedRef.current.delete(target.public_id);
+      try {
+        await api.delete('/upload/images', {
+          data: {
+            public_id: target.public_id,
+            resource_type: target.resource_type || (isVideoUrl(target.url) ? 'video' : 'image')
+          }
+        });
+      } catch (err) {
+        console.error('[Draft Media Cleanup Notice]', err?.message || err);
+      }
+    }
   };
 
   // Convert specRows to clean dictionary object { key: value }
@@ -908,7 +983,7 @@ export default function AdminProductForm() {
               {uploadingImages ? (
                 <div className="flex items-center justify-center gap-2 text-[#0D3B2A] font-bold">
                   <Loader2 className="w-5 h-5 animate-spin text-[#D4A24C]" />
-                  <span>Streaming photos & videos to Cloudinary...</span>
+                  <span>{uploadStatusText || 'Optimizing & uploading to Cloudinary...'}</span>
                 </div>
               ) : (
                 <>
@@ -920,7 +995,7 @@ export default function AdminProductForm() {
                     Click or drag hardware photos & demonstration videos here
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Images (JPEG, PNG, WebP) & Videos (MP4, WebM, MOV) up to 60MB supported
+                    Photos auto-convert to compact WebP; Videos (MP4/WebM/MOV up to 60MB) upload directly to Cloudinary
                   </p>
                 </>
               )}
@@ -1034,6 +1109,8 @@ export default function AdminProductForm() {
                           <div className="w-full h-full relative flex items-center justify-center bg-slate-900 rounded-lg overflow-hidden">
                             <video
                               src={img.url}
+                              poster={getVideoPosterUrl(img.url, 400) || undefined}
+                              preload="metadata"
                               className="w-full h-full object-cover opacity-85"
                               muted
                               playsInline

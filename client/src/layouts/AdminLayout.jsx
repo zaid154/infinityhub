@@ -11,6 +11,7 @@ import {
   Recycle,
   MapPin,
   Settings,
+  ShieldAlert,
   LogOut,
   ExternalLink,
   Sparkles,
@@ -59,6 +60,7 @@ export default function AdminLayout() {
     { label: 'Customer Directory', path: '/admin/customers', icon: Users },
     { label: 'Asset Buyback', path: '/admin/buyback', icon: Recycle },
     { label: 'Delivery Zones', path: '/admin/delivery-zones', icon: MapPin },
+    { label: 'Security & Audit Logs', path: '/admin/logs', icon: ShieldAlert },
     { label: 'Site Settings', path: '/admin/settings', icon: Settings }
   ];
 

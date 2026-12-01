@@ -3,6 +3,14 @@ import Product from '../models/Product.js';
 import Category from '../models/Category.js';
 import { appCache, buildCacheKey, invalidateCatalogCaches } from '../utils/cache.js';
 import {
+  cleanupOrphanedProductMedia,
+  extractCloudinaryPublicId,
+  inferResourceType,
+  isCloudinaryUrl,
+  normalizePublicId
+} from '../utils/cloudinaryMedia.js';
+import { logAdminAction } from '../utils/auditLogger.js';
+import {
   escapeRegex,
   isSafeHttpUrl,
   isValidObjectId,
@@ -30,18 +38,44 @@ const ALLOWED_PRODUCT_UPDATE_FIELDS = [
   'sale_stock',
   'rental_stock',
   'images',
+  'media_layout',
   'specs',
   'gst_rate',
   'is_featured',
   'is_hot_deal'
 ];
 
+/**
+ * Normalizes product media entries (accepting strings or { url, public_id, resource_type } objects)
+ * while validating URL safety and preserving Cloudinary metadata needed for cascade deletion.
+ */
 const sanitizeImages = (images) => {
   if (!Array.isArray(images)) return [];
-  return images
-    .filter((item) => typeof item === 'string' && isSafeHttpUrl(item, { allowEmpty: false, allowRelative: true }))
-    .map((item) => item.trim())
-    .slice(0, 20);
+  const normalized = [];
+
+  for (const item of images) {
+    const rawUrl = typeof item === 'string' ? item : item?.url;
+    if (typeof rawUrl !== 'string') continue;
+
+    const url = rawUrl.trim();
+    if (!isSafeHttpUrl(url, { allowEmpty: false, allowRelative: true })) continue;
+
+    const providedPid = typeof item === 'object' && item !== null ? normalizePublicId(item.public_id) : '';
+    const public_id = providedPid || (isCloudinaryUrl(url) ? extractCloudinaryPublicId(url) : '');
+    const resource_type = inferResourceType(typeof item === 'object' && item !== null ? { ...item, url } : url);
+
+    normalized.push({ url, public_id, resource_type });
+    if (normalized.length >= 20) break;
+  }
+
+  return normalized;
+};
+
+const buildMediaIdentity = (item) => {
+  const pid = normalizePublicId(item?.public_id);
+  const resType = inferResourceType(item);
+  if (pid) return `${resType}:${pid}`;
+  return `${resType}:url:${typeof item?.url === 'string' ? item.url.trim() : ''}`;
 };
 
 // @desc    Get all products with filters, search, sort & pagination
@@ -338,6 +372,7 @@ export const createProduct = async (req, res, next) => {
       sale_stock: parsedSaleStock,
       rental_stock: parsedRentalStock,
       images: sanitizeImages(images),
+      media_layout: sanitizeString(req.body.media_layout, 40) || 'standard',
       specs: sanitizePlainRecord(specs, { maxKeys: 30, maxValueLength: 300 }),
       gst_rate: finalGstRate,
       is_featured: Boolean(is_featured),
@@ -345,6 +380,14 @@ export const createProduct = async (req, res, next) => {
     });
 
     invalidateCatalogCaches();
+
+    await logAdminAction(req, {
+      action: 'PRODUCT_CREATED',
+      target_type: 'product',
+      target_id: product._id,
+      target_label: product.title,
+      summary: `Published product "${product.title}" (${product.category}, ${product.images?.length || 0} media item(s))`
+    });
 
     res.status(201).json({
       success: true,
@@ -413,6 +456,8 @@ export const updateProduct = async (req, res, next) => {
       updates.slug = slug;
     }
 
+    const previousImages = Array.isArray(product.images) ? [...product.images] : [];
+
     const updatedProduct = await Product.findByIdAndUpdate(
       req.params.id,
       { $set: updates },
@@ -420,6 +465,23 @@ export const updateProduct = async (req, res, next) => {
     );
 
     invalidateCatalogCaches();
+
+    if (updates.images !== undefined) {
+      const nextKeys = new Set((updatedProduct?.images || []).map(buildMediaIdentity));
+      const removedMedia = previousImages.filter((prev) => !nextKeys.has(buildMediaIdentity(prev)));
+      if (removedMedia.length > 0) {
+        await cleanupOrphanedProductMedia(removedMedia, { excludeProductId: product._id });
+      }
+    }
+
+    await logAdminAction(req, {
+      action: 'PRODUCT_UPDATED',
+      target_type: 'product',
+      target_id: product._id,
+      target_label: updatedProduct?.title || product.title,
+      summary: `Updated fields [${Object.keys(updates).join(', ')}] on "${updatedProduct?.title || product.title}"`,
+      changes: { updated_fields: Object.keys(updates) }
+    });
 
     res.status(200).json({
       success: true,
@@ -431,7 +493,7 @@ export const updateProduct = async (req, res, next) => {
   }
 };
 
-// @desc    Delete a product
+// @desc    Delete a product and cascade-delete unreferenced Cloudinary images/videos
 // @route   DELETE /api/products/:id
 // @access  Admin only
 export const deleteProduct = async (req, res, next) => {
@@ -445,12 +507,27 @@ export const deleteProduct = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
+    const mediaToCleanup = Array.isArray(product.images) ? [...product.images] : [];
+    const deletedTitle = product.title;
+    const deletedCategory = product.category;
+    const deletedId = product._id;
+
     await product.deleteOne();
     invalidateCatalogCaches();
 
+    const cleanupReport = await cleanupOrphanedProductMedia(mediaToCleanup, { excludeProductId: deletedId });
+
+    await logAdminAction(req, {
+      action: 'PRODUCT_DELETED',
+      target_type: 'product',
+      target_id: deletedId,
+      target_label: deletedTitle,
+      summary: `Deleted product "${deletedTitle}" (${deletedCategory}); purged ${cleanupReport.destroyed.length} Cloudinary asset(s)`
+    });
+
     res.status(200).json({
       success: true,
-      message: 'Product removed successfully'
+      message: 'Product and associated Cloudinary media removed successfully'
     });
   } catch (error) {
     next(error);

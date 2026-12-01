@@ -2,17 +2,12 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cachedGet } from '../services/api';
-import { getSafeImageUrl } from '../utils/imageHelper';
-
-const CATEGORY_FALLBACK_IMAGES = {
-  laptops: '/products/commercial-elite.png',
-  desktops: '/products/real-optiplex-pc-transparent.png',
-  monitors: '/products/real-dell-display-transparent.png',
-  ram: '/products/real-enterprise-ram-transparent.png',
-  gpu: '/products/real-rtx-3060-gpu-transparent.png',
-  cpu: '/products/real-enterprise-ram-transparent.png',
-  other: '/products/commercial-elite.png'
-};
+import {
+  CLOUDINARY_CATEGORY_FALLBACKS,
+  DEFAULT_HARDWARE_PLACEHOLDER,
+  getSafeImageUrl,
+  optimizeCloudinaryUrl
+} from '../utils/imageHelper';
 
 export default function EnterpriseCategoryShowcase() {
   const sliderRef = useRef(null);
@@ -61,7 +56,10 @@ export default function EnterpriseCategoryShowcase() {
           );
 
           const featuredProd = matchingProds.find((p) => p.is_featured) || matchingProds[0];
-          const image = (featuredProd && getSafeImageUrl(featuredProd)) || CATEGORY_FALLBACK_IMAGES[cat.slug] || '/products/commercial-elite.png';
+          const fallbackRaw = CLOUDINARY_CATEGORY_FALLBACKS[cat.slug] || DEFAULT_HARDWARE_PLACEHOLDER;
+          const image =
+            (featuredProd && getSafeImageUrl(featuredProd, { width: 500 })) ||
+            optimizeCloudinaryUrl(fallbackRaw, { width: 500 });
 
           return {
             id: cat._id,

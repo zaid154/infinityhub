@@ -3,6 +3,7 @@ import Category from '../models/Category.js';
 import Product from '../models/Product.js';
 import { appCache, buildCacheKey, invalidateCategoryCaches } from '../utils/cache.js';
 import { isValidObjectId, sanitizeString } from '../middleware/validate.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 
 const VALID_GST_RATES = new Set([0, 5, 12, 18, 28]);
 
@@ -86,6 +87,13 @@ export const createCategory = async (req, res, next) => {
     });
 
     invalidateCategoryCaches();
+    await logAdminAction(req, {
+      action: 'CATEGORY_CREATED',
+      target_type: 'category',
+      target_id: category._id,
+      target_label: category.name,
+      summary: `Created hardware category "${category.name}" (slug: ${category.slug})`
+    });
     res.status(201).json({ success: true, message: 'Category created successfully', category });
   } catch (error) {
     next(error);
@@ -129,6 +137,13 @@ export const updateCategory = async (req, res, next) => {
 
     await category.save();
     invalidateCategoryCaches();
+    await logAdminAction(req, {
+      action: 'CATEGORY_UPDATED',
+      target_type: 'category',
+      target_id: category._id,
+      target_label: category.name,
+      summary: `Updated hardware category "${category.name}" (slug: ${category.slug})`
+    });
     res.status(200).json({ success: true, message: 'Category updated successfully', category });
   } catch (error) {
     next(error);
@@ -163,8 +178,17 @@ export const deleteCategory = async (req, res, next) => {
       });
     }
 
+    const deletedCatName = category.name;
+    const deletedCatId = category._id;
     await category.deleteOne();
     invalidateCategoryCaches();
+    await logAdminAction(req, {
+      action: 'CATEGORY_DELETED',
+      target_type: 'category',
+      target_id: deletedCatId,
+      target_label: deletedCatName,
+      summary: `Deleted hardware category "${deletedCatName}"`
+    });
     res.status(200).json({ success: true, message: 'Category deleted successfully' });
   } catch (error) {
     next(error);

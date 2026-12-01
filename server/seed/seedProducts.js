@@ -18,7 +18,11 @@ const sampleProducts = [
     rental_price_monthly: 1450,
     stock_quantity: 45,
     images: [
-      { url: '/products/real-thinkpad-t14-transparent.png', public_id: 'sample_t490_1' }
+      {
+        url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119457/technova-hardware/catalog/seed-thinkpad-t14.webp',
+        public_id: 'technova-hardware/catalog/seed-thinkpad-t14',
+        resource_type: 'image'
+      }
     ],
     specs: {
       processor: 'Intel Core i5-8365U Quad-Core (Up to 4.1GHz)',
@@ -70,7 +74,11 @@ const sampleProducts = [
     rental_price_monthly: 1500,
     stock_quantity: 28,
     images: [
-      { url: '/products/commercial-elite.png', public_id: 'sample_elite840_1' }
+      {
+        url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119451/technova-hardware/catalog/seed-commercial-elite.webp',
+        public_id: 'technova-hardware/catalog/seed-commercial-elite',
+        resource_type: 'image'
+      }
     ],
     specs: {
       processor: 'Intel Core i5-8265U Quad-Core Processor',
@@ -96,7 +104,11 @@ const sampleProducts = [
     rental_price_monthly: 450,
     stock_quantity: 80,
     images: [
-      { url: '/products/real-dell-display-transparent.png', public_id: 'sample_p2419h_1' }
+      {
+        url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119453/technova-hardware/catalog/seed-dell-display.webp',
+        public_id: 'technova-hardware/catalog/seed-dell-display',
+        resource_type: 'image'
+      }
     ],
     specs: {
       screen_size: '23.8" Full HD (1920 x 1080 at 60Hz) IPS',
@@ -120,7 +132,11 @@ const sampleProducts = [
     rental_price_monthly: 0,
     stock_quantity: 250,
     images: [
-      { url: '/products/real-enterprise-ram-transparent.png', public_id: 'sample_ram_1' }
+      {
+        url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119454/technova-hardware/catalog/seed-enterprise-ram.webp',
+        public_id: 'technova-hardware/catalog/seed-enterprise-ram',
+        resource_type: 'image'
+      }
     ],
     specs: {
       ram: '16GB DDR4 Single Stick',
@@ -145,7 +161,11 @@ const sampleProducts = [
     rental_price_monthly: 1200,
     stock_quantity: 18,
     images: [
-      { url: '/products/real-rtx-3060-gpu-transparent.png', public_id: 'sample_gpu_1' }
+      {
+        url: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119456/technova-hardware/catalog/seed-rtx-3060-gpu.webp',
+        public_id: 'technova-hardware/catalog/seed-rtx-3060-gpu',
+        resource_type: 'image'
+      }
     ],
     specs: {
       vram: '12GB GDDR6 (192-bit)',

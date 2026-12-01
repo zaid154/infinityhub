@@ -6,6 +6,7 @@ import User from '../models/User.js';
 import BuybackRequest from '../models/BuybackRequest.js';
 import CustomerDemand from '../models/CustomerDemand.js';
 import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 
 export const getDashboardAnalytics = async (req, res, next) => {
   try {
@@ -158,6 +159,17 @@ export const toggleBlockCustomer = async (req, res, next) => {
     }
 
     await user.save();
+
+    await logAdminAction(req, {
+      action: user.is_blocked ? 'CUSTOMER_BLOCKED' : 'CUSTOMER_UNBLOCKED',
+      target_type: 'customer',
+      target_id: user._id,
+      target_label: user.email,
+      summary: user.is_blocked
+        ? `Suspended account ${user.email} (${user.block_reason || 'No reason provided'})`
+        : `Reactivated suspended account ${user.email}`,
+      changes: { is_blocked: user.is_blocked, block_reason: user.block_reason || '' }
+    });
 
     res.status(200).json({
       success: true,

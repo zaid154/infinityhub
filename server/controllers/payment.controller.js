@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import Order from '../models/Order.js';
 import PaymentAuditLog from '../models/PaymentAuditLog.js';
 import razorpayInstance from '../config/razorpay.js';
-import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
+import { escapeRegex, isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
 import { reserveSaleStockAtomic } from '../utils/inventory.js';
 import { isProductionLike } from '../utils/origins.js';
@@ -433,11 +433,41 @@ export const handleRazorpayWebhook = async (req, res) => {
 // @access  Admin only
 export const getPaymentAuditLogs = async (req, res, next) => {
   try {
-    const { tampering_only } = req.query;
+    const { tampering_only, event_type, status, search, from, to } = req.query;
     const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
     const query = {};
     if (tampering_only === 'true') {
       query.tampering_detected = true;
+    }
+    if (typeof event_type === 'string' && event_type.trim() && event_type !== 'all') {
+      query.event_type = event_type.trim();
+    }
+    if (typeof status === 'string' && status.trim() && status !== 'all') {
+      query.status = status.trim();
+    }
+    if (from || to) {
+      const createdAt = {};
+      if (typeof from === 'string' && from.trim()) {
+        const s = new Date(from);
+        if (!Number.isNaN(s.getTime())) createdAt.$gte = s;
+      }
+      if (typeof to === 'string' && to.trim()) {
+        const e = new Date(to);
+        if (!Number.isNaN(e.getTime())) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(to.trim())) e.setUTCHours(23, 59, 59, 999);
+          createdAt.$lte = e;
+        }
+      }
+      if (Object.keys(createdAt).length > 0) query.createdAt = createdAt;
+    }
+    if (typeof search === 'string' && search.trim()) {
+      const rx = new RegExp(escapeRegex(search.trim().slice(0, 100)), 'i');
+      query.$or = [
+        { gateway_order_id: rx },
+        { gateway_payment_id: rx },
+        { ip_address: rx },
+        { event_type: rx }
+      ];
     }
 
     const [logs, total] = await Promise.all([

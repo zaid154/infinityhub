@@ -4,6 +4,7 @@ import PaymentAuditLog from '../models/PaymentAuditLog.js';
 import { isValidObjectId, parsePagination, sanitizeString } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
 import { reserveRentalStockAtomic, restoreRentalStockAtomic } from '../utils/inventory.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 
 const VALID_TENURES = new Map([
   ['1_month', 1],
@@ -304,6 +305,18 @@ export const updateRentalStatus = async (req, res, next) => {
     if (admin_notes !== undefined) rental.admin_notes = sanitizeString(admin_notes, 1000);
 
     await rental.save();
+    await logAdminAction(req, {
+      action: 'RENTAL_STATUS_UPDATED',
+      target_type: 'rental',
+      target_id: rental._id,
+      target_label: rental.rental_number || String(rental._id),
+      summary: `Rental ${rental.rental_number || rental._id}: status "${previousStatus}" -> "${rental.status}" (payment: ${rental.payment_status})`,
+      changes: {
+        previous_status: previousStatus,
+        status: rental.status,
+        payment_status: rental.payment_status
+      }
+    });
     res.status(200).json({ success: true, message: 'Rental status updated', rental });
   } catch (error) {
     next(error);

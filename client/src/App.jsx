@@ -67,6 +67,7 @@ const AdminRentals = lazy(() => import('./pages/admin/AdminRentals'));
 const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers'));
 const AdminBuyback = lazy(() => import('./pages/admin/AdminBuyback'));
 const AdminDeliveryZones = lazy(() => import('./pages/admin/AdminDeliveryZones'));
+const AdminAuditLogs = lazy(() => import('./pages/admin/AdminAuditLogs'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
 export default function App() {
@@ -231,6 +232,7 @@ export default function App() {
                   <Route path="customers" element={<AdminCustomers />} />
                   <Route path="buyback" element={<AdminBuyback />} />
                   <Route path="delivery-zones" element={<AdminDeliveryZones />} />
+                  <Route path="logs" element={<AdminAuditLogs />} />
                   <Route path="settings" element={<AdminSettings />} />
                   <Route path="*" element={<Navigate to="/admin" replace />} />
                 </Route>

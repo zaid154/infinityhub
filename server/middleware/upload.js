@@ -1,6 +1,9 @@
 import multer from 'multer';
 
-// Use memory storage for direct streaming to Cloudinary
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB max per image (Cloudinary Free tier ceiling)
+export const MAX_VIDEO_BYTES = 60 * 1024 * 1024; // 60MB max per video clip
+
+// Use memory storage for validated WebP images / direct-stream fallback
 const storage = multer.memoryStorage();
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -100,7 +103,7 @@ export const detectMediaSignature = (buffer) => {
 export const upload = multer({
   storage,
   limits: {
-    fileSize: 60 * 1024 * 1024, // 60MB max file size
+    fileSize: MAX_VIDEO_BYTES,
     files: 10
   },
   fileFilter

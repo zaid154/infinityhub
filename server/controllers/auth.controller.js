@@ -15,6 +15,7 @@ import {
   generateSecureToken
 } from '../middleware/securityMiddleware.js';
 import { sanitizeString } from '../middleware/validate.js';
+import { logAuthEvent } from '../utils/auditLogger.js';
 
 // Helper: Resolve trusted frontend origin exclusively from configured allowlist
 export function getFrontendUrl(req) {
@@ -198,11 +199,27 @@ export const sendRegisterOtp = async (req, res, next) => {
       await sendOtpEmail(normalizedEmail, otp, 'register', magicLink, cleanName);
     } catch (mailErr) {
       console.error('[OTP Register Error] Mail dispatch failed:', mailErr.message);
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'customer',
+        event_type: 'REGISTER_OTP_SENT',
+        status: 'failed',
+        method: 'otp',
+        reason: mailErr.message
+      });
       return res.status(500).json({
         success: false,
         message: 'Failed to send verification email. Please check your email or try again.'
       });
     }
+
+    await logAuthEvent(req, {
+      email: normalizedEmail,
+      role: 'customer',
+      event_type: 'REGISTER_OTP_SENT',
+      status: 'success',
+      method: 'otp'
+    });
 
     return res.status(200).json({
       success: true,
@@ -239,6 +256,14 @@ export const verifyRegisterOtp = async (req, res, next) => {
     const record = await OtpToken.findOne({ email: normalizedEmail, type: 'register' });
 
     if (!record) {
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'customer',
+        event_type: 'OTP_FAILED',
+        status: 'failed',
+        method: 'otp',
+        reason: 'Registration OTP expired or not found'
+      });
       return res.status(400).json({
         success: false,
         message: 'Verification code has expired or is invalid. Please request a new code.'
@@ -248,6 +273,14 @@ export const verifyRegisterOtp = async (req, res, next) => {
     // Check brute-force attempts
     if (record.attempts >= 5) {
       await OtpToken.deleteOne({ _id: record._id });
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'customer',
+        event_type: 'OTP_FAILED',
+        status: 'failed',
+        method: 'otp',
+        reason: 'Exceeded max registration OTP attempts'
+      });
       return res.status(400).json({
         success: false,
         message: 'Too many incorrect attempts. For security, this code has been invalidated. Please register again.'
@@ -260,6 +293,14 @@ export const verifyRegisterOtp = async (req, res, next) => {
       record.attempts = (record.attempts || 0) + 1;
       await record.save();
       const remaining = Math.max(0, 5 - record.attempts);
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'customer',
+        event_type: 'OTP_FAILED',
+        status: 'failed',
+        method: 'otp',
+        reason: `Wrong registration OTP (${remaining} left)`
+      });
       return res.status(400).json({
         success: false,
         message: `Invalid verification code. ${remaining} attempt(s) remaining.`
@@ -287,6 +328,15 @@ export const verifyRegisterOtp = async (req, res, next) => {
     // Generate JWT Auth Token with version and attach HttpOnly cookie
     const token = generateToken(user._id, user.role, user.tokenVersion || 0);
     setAuthCookie(res, token, req);
+
+    await logAuthEvent(req, {
+      user: user._id,
+      email: user.email,
+      role: user.role,
+      event_type: 'REGISTER_VERIFIED',
+      status: 'success',
+      method: 'otp'
+    });
 
     return res.status(201).json({
       success: true,
@@ -346,6 +396,14 @@ export const magicVerify = async (req, res, next) => {
     if (!safeDigestEquals(inputHash, record.magicTokenHash)) {
       record.attempts = (record.attempts || 0) + 1;
       await record.save();
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'unknown',
+        event_type: 'OTP_FAILED',
+        status: 'failed',
+        method: 'magic_link',
+        reason: 'Invalid magic verification token'
+      });
       return res.status(400).json({
         success: false,
         message: 'Invalid verification token.'
@@ -362,6 +420,15 @@ export const magicVerify = async (req, res, next) => {
 
       const jwtToken = generateToken(user._id, user.role, user.tokenVersion || 0);
       setAuthCookie(res, jwtToken, req);
+
+      await logAuthEvent(req, {
+        user: user._id,
+        email: user.email,
+        role: user.role,
+        event_type: 'REGISTER_VERIFIED',
+        status: 'success',
+        method: 'magic_link'
+      });
 
       return res.status(200).json({
         success: true,
@@ -414,6 +481,14 @@ export const sendResetOtp = async (req, res, next) => {
 
     // Security: Do not reveal if email is not registered
     if (!user) {
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'unknown',
+        event_type: 'PASSWORD_RESET_REQUESTED',
+        status: 'warning',
+        method: 'otp',
+        reason: 'Email not registered'
+      });
       return res.status(200).json({
         success: true,
         message: `If ${normalizedEmail} is registered, a password reset code has been dispatched.`
@@ -460,11 +535,29 @@ export const sendResetOtp = async (req, res, next) => {
       await sendOtpEmail(normalizedEmail, otp, 'reset', magicLink, user.name);
     } catch (mailErr) {
       console.error('[Send Reset OTP Error]', mailErr.message);
+      await logAuthEvent(req, {
+        user: user._id,
+        email: normalizedEmail,
+        role: user.role,
+        event_type: 'PASSWORD_RESET_REQUESTED',
+        status: 'failed',
+        method: 'otp',
+        reason: mailErr.message
+      });
       return res.status(500).json({
         success: false,
         message: 'Failed to send password reset code. Please try again in a moment.'
       });
     }
+
+    await logAuthEvent(req, {
+      user: user._id,
+      email: normalizedEmail,
+      role: user.role,
+      event_type: 'PASSWORD_RESET_REQUESTED',
+      status: 'success',
+      method: 'otp'
+    });
 
     return res.status(200).json({
       success: true,
@@ -503,6 +596,14 @@ export const verifyResetOtp = async (req, res, next) => {
     const record = await OtpToken.findOne({ email: normalizedEmail, type: 'reset' });
 
     if (!record) {
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'unknown',
+        event_type: 'PASSWORD_RESET_FAILED',
+        status: 'failed',
+        method: magicToken ? 'magic_link' : 'otp',
+        reason: 'No active reset token or expired'
+      });
       return res.status(400).json({
         success: false,
         message: 'No active reset request found or code has expired. Please request a new code.'
@@ -511,6 +612,14 @@ export const verifyResetOtp = async (req, res, next) => {
 
     if (record.attempts >= 5) {
       await OtpToken.deleteOne({ _id: record._id });
+      await logAuthEvent(req, {
+        email: normalizedEmail,
+        role: 'unknown',
+        event_type: 'PASSWORD_RESET_FAILED',
+        status: 'failed',
+        method: magicToken ? 'magic_link' : 'otp',
+        reason: 'Exceeded max reset attempts'
+      });
       return res.status(400).json({
         success: false,
         message: 'Too many incorrect attempts. Please request a new reset code.'
@@ -526,6 +635,14 @@ export const verifyResetOtp = async (req, res, next) => {
       if (!safeDigestEquals(tokenHash, record.magicTokenHash)) {
         record.attempts = (record.attempts || 0) + 1;
         await record.save();
+        await logAuthEvent(req, {
+          email: normalizedEmail,
+          role: 'unknown',
+          event_type: 'PASSWORD_RESET_FAILED',
+          status: 'failed',
+          method: 'magic_link',
+          reason: 'Invalid magic reset token'
+        });
         return res.status(400).json({
           success: false,
           message: 'Invalid or expired magic reset token.'
@@ -546,6 +663,14 @@ export const verifyResetOtp = async (req, res, next) => {
         record.attempts = (record.attempts || 0) + 1;
         await record.save();
         const remaining = Math.max(0, 5 - record.attempts);
+        await logAuthEvent(req, {
+          email: normalizedEmail,
+          role: 'unknown',
+          event_type: 'OTP_FAILED',
+          status: 'failed',
+          method: 'otp',
+          reason: `Wrong reset OTP (${remaining} left)`
+        });
         return res.status(400).json({
           success: false,
           message: `Invalid verification code. ${remaining} attempt(s) remaining.`
@@ -570,6 +695,15 @@ export const verifyResetOtp = async (req, res, next) => {
 
     // Clean up OTP record
     await OtpToken.deleteOne({ _id: record._id });
+
+    await logAuthEvent(req, {
+      user: user._id,
+      email: user.email,
+      role: user.role,
+      event_type: 'PASSWORD_RESET_COMPLETED',
+      status: 'success',
+      method: magicToken ? 'magic_link' : 'otp'
+    });
 
     return res.status(200).json({
       success: true,
@@ -598,8 +732,17 @@ export const login = async (req, res, next) => {
       });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+password');
+    const cleanEmail = email.toLowerCase().trim();
+    const user = await User.findOne({ email: cleanEmail }).select('+password');
     if (!user) {
+      await logAuthEvent(req, {
+        email: cleanEmail,
+        role: 'unknown',
+        event_type: 'LOGIN_FAILED',
+        status: 'failed',
+        method: 'password',
+        reason: 'Account not found'
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password.'
@@ -608,6 +751,15 @@ export const login = async (req, res, next) => {
 
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
+      await logAuthEvent(req, {
+        user: user._id,
+        email: user.email,
+        role: user.role,
+        event_type: 'LOGIN_FAILED',
+        status: 'failed',
+        method: 'password',
+        reason: 'Incorrect password'
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password.'
@@ -615,6 +767,15 @@ export const login = async (req, res, next) => {
     }
 
     if (user.is_blocked) {
+      await logAuthEvent(req, {
+        user: user._id,
+        email: user.email,
+        role: user.role,
+        event_type: 'LOGIN_BLOCKED',
+        status: 'warning',
+        method: 'password',
+        reason: user.block_reason || 'Account suspended'
+      });
       return res.status(403).json({
         success: false,
         isBlocked: true,
@@ -623,6 +784,15 @@ export const login = async (req, res, next) => {
     }
 
     if (user.role === 'customer' && !user.email_verified) {
+      await logAuthEvent(req, {
+        user: user._id,
+        email: user.email,
+        role: user.role,
+        event_type: 'LOGIN_UNVERIFIED',
+        status: 'warning',
+        method: 'password',
+        reason: 'Email address not yet verified'
+      });
       return res.status(403).json({
         success: false,
         isUnverified: true,
@@ -633,6 +803,15 @@ export const login = async (req, res, next) => {
 
     const token = generateToken(user._id, user.role, user.tokenVersion || 0);
     setAuthCookie(res, token, req);
+
+    await logAuthEvent(req, {
+      user: user._id,
+      email: user.email,
+      role: user.role,
+      event_type: 'LOGIN_SUCCESS',
+      status: 'success',
+      method: 'password'
+    });
 
     res.status(200).json({
       success: true,
@@ -658,6 +837,16 @@ export const login = async (req, res, next) => {
 
 export const logout = async (req, res) => {
   clearAuthCookie(res, req);
+  if (req.user) {
+    await logAuthEvent(req, {
+      user: req.user._id,
+      email: req.user.email,
+      role: req.user.role,
+      event_type: 'LOGOUT',
+      status: 'success',
+      method: 'session'
+    });
+  }
   return res.status(200).json({
     success: true,
     message: 'Logged out successfully'
@@ -685,6 +874,15 @@ export const verifyEmail = async (req, res, next) => {
     user.email_verified = true;
     user.verification_token = null;
     await user.save();
+
+    await logAuthEvent(req, {
+      user: user._id,
+      email: user.email,
+      role: user.role,
+      event_type: 'EMAIL_VERIFIED',
+      status: 'success',
+      method: 'token'
+    });
 
     sendWelcomeEmail(user.email, user.name, getFrontendUrl(req))
       .catch((e) => console.warn('[Welcome Email Notice]', e.message));

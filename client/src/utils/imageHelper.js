@@ -1,9 +1,19 @@
 /**
- * Universal Image Helper for Enterprise Hardware Platform
+ * Universal Image & Video Helper for Enterprise Hardware Platform
  * Authoritative Single Source of Truth: MongoDB Database & Cloudinary CDN
  */
 
-export const DEFAULT_HARDWARE_PLACEHOLDER = '/products/real-thinkpad-t14-transparent.png';
+export const CLOUDINARY_CATEGORY_FALLBACKS = {
+  laptops: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119451/technova-hardware/catalog/seed-commercial-elite.webp',
+  desktops: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119455/technova-hardware/catalog/seed-optiplex-pc.webp',
+  monitors: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119453/technova-hardware/catalog/seed-dell-display.webp',
+  ram: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119454/technova-hardware/catalog/seed-enterprise-ram.webp',
+  gpu: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119456/technova-hardware/catalog/seed-rtx-3060-gpu.webp',
+  cpu: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119454/technova-hardware/catalog/seed-enterprise-ram.webp',
+  other: 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119451/technova-hardware/catalog/seed-commercial-elite.webp'
+};
+
+export const DEFAULT_HARDWARE_PLACEHOLDER = CLOUDINARY_CATEGORY_FALLBACKS.laptops;
 
 const SAFE_GOOGLE_MAPS_HOSTS = new Set(['www.google.com', 'maps.google.com', 'google.com']);
 
@@ -54,42 +64,6 @@ export const sanitizeMapsEmbedUrl = (url, fallback = '') => {
 };
 
 /**
- * Returns the primary or indexed image URL for a product directly from MongoDB / Cloudinary.
- * Never overrides valid Cloudinary URLs with local paths.
- *
- * @param {Object} product - Product document from MongoDB
- * @param {number} index - Index in images array (default 0)
- * @returns {string} Cloudinary URL or safe fallback
- */
-export const getSafeImageUrl = (product, index = 0) => {
-  if (!product) return DEFAULT_HARDWARE_PLACEHOLDER;
-
-  // 1. Direct MongoDB Cloudinary images array: [{ url, public_id }]
-  if (Array.isArray(product.images) && product.images.length > index) {
-    const item = product.images[index];
-    const url = sanitizeSafeUrl(typeof item === 'string' ? item : item?.url);
-    if (url) return url;
-  }
-
-  // 2. First image fallback if specified index out of bounds
-  if (Array.isArray(product.images) && product.images.length > 0) {
-    const item = product.images[0];
-    const url = sanitizeSafeUrl(typeof item === 'string' ? item : item?.url);
-    if (url) return url;
-  }
-
-  // 3. String property image or imageUrl (e.g., in Cart items or legacy payloads)
-  const imgUrl = sanitizeSafeUrl(product.image);
-  if (imgUrl) return imgUrl;
-
-  const altImgUrl = sanitizeSafeUrl(product.imageUrl);
-  if (altImgUrl) return altImgUrl;
-
-  // 4. Default clean fallback only if literally zero valid images exist
-  return DEFAULT_HARDWARE_PLACEHOLDER;
-};
-
-/**
  * Detects if a URL points to a video asset (Cloudinary video, mp4, webm, mov, etc.)
  */
 export const isVideoUrl = (url) => {
@@ -107,10 +81,125 @@ export const isVideoUrl = (url) => {
 };
 
 /**
+ * Injects Cloudinary automatic format/quality/width optimizations on raw Cloudinary delivery URLs.
+ * Leaves non-Cloudinary or pre-transformed URLs untouched.
+ */
+export const optimizeCloudinaryUrl = (url, { width = 0, resourceType = 'image' } = {}) => {
+  if (!url || typeof url !== 'string') return url || '';
+  const trimmed = url.trim();
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return trimmed;
+
+    const uploadMarker = resourceType === 'video' ? '/video/upload/' : '/image/upload/';
+    const markerIdx = parsed.pathname.indexOf(uploadMarker);
+    if (markerIdx === -1) return trimmed;
+
+    const remainder = parsed.pathname.slice(markerIdx + uploadMarker.length);
+    const firstSegment = remainder.split('/')[0] || '';
+    // Only inject transforms directly before version segment (/upload/v12345/...) to avoid double transforms
+    if (!/^v\d+$/.test(firstSegment)) return trimmed;
+
+    const transforms =
+      resourceType === 'video'
+        ? ['f_auto', 'q_auto:good', 'vc_auto', `w_${width || 1280}`, 'c_limit'].join(',')
+        : ['f_auto', 'q_auto', ...(width > 0 ? [`w_${width}`, 'c_limit'] : [])].join(',');
+
+    const prefix = parsed.pathname.slice(0, markerIdx + uploadMarker.length);
+    parsed.pathname = `${prefix}${transforms}/${remainder}`;
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+};
+
+/**
+ * Derives a fast WebP first-frame poster thumbnail for Cloudinary product videos.
+ */
+export const getVideoPosterUrl = (url, width = 800) => {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return '';
+    const videoMarker = '/video/upload/';
+    const idx = parsed.pathname.indexOf(videoMarker);
+    if (idx === -1) return '';
+
+    const remainder = parsed.pathname.slice(idx + videoMarker.length);
+    const segments = remainder.split('/').filter(Boolean);
+    const versionIdx = segments.findIndex((seg) => /^v\d+$/.test(seg));
+    const tailSegments = versionIdx >= 0 ? segments.slice(versionIdx) : segments;
+    if (tailSegments.length === 0) return '';
+
+    const tail = tailSegments.join('/').replace(/\.[a-z0-9]+$/i, '.webp');
+    const prefix = parsed.pathname.slice(0, idx + videoMarker.length);
+    parsed.pathname = `${prefix}so_0,f_webp,q_auto,w_${width},c_limit/${tail}`;
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * Returns an optimized thumbnail/image URL for a product directly from MongoDB / Cloudinary.
+ * Prefers still photos over videos so <img> cards never try to render an MP4 stream.
+ * Accepts numeric index OR { index, width } options cleanly.
+ */
+export const getSafeImageUrl = (product, indexOrOptions = 0) => {
+  const options =
+    typeof indexOrOptions === 'object' && indexOrOptions !== null
+      ? { index: indexOrOptions.index || 0, width: indexOrOptions.width || 600 }
+      : { index: Number(indexOrOptions) || 0, width: 600 };
+
+  const formatOut = (rawUrl) => {
+    if (isVideoUrl(rawUrl)) {
+      const poster = getVideoPosterUrl(rawUrl, options.width);
+      return poster || optimizeCloudinaryUrl(DEFAULT_HARDWARE_PLACEHOLDER, { width: options.width });
+    }
+    return optimizeCloudinaryUrl(rawUrl, { width: options.width, resourceType: 'image' });
+  };
+
+  if (!product) return formatOut(DEFAULT_HARDWARE_PLACEHOLDER);
+
+  if (Array.isArray(product.images) && product.images.length > 0) {
+    const normalized = product.images
+      .map((item) => {
+        const safeUrl = sanitizeSafeUrl(typeof item === 'string' ? item : item?.url);
+        if (!safeUrl) return null;
+        const isVid = (item && item.resource_type === 'video') || isVideoUrl(safeUrl);
+        return { safeUrl, isVid };
+      })
+      .filter(Boolean);
+
+    // If indexed entry exists and is a photo, serve it
+    const requested = normalized[options.index];
+    if (requested && !requested.isVid) {
+      return formatOut(requested.safeUrl);
+    }
+
+    // Otherwise prefer the first photo in the product gallery
+    const firstPhoto = normalized.find((m) => !m.isVid);
+    if (firstPhoto) {
+      return formatOut(firstPhoto.safeUrl);
+    }
+
+    // Video-only product: use video WebP poster frame
+    if (normalized[0]) {
+      return formatOut(normalized[0].safeUrl);
+    }
+  }
+
+  const imgUrl = sanitizeSafeUrl(product.image);
+  if (imgUrl) return formatOut(imgUrl);
+
+  const altImgUrl = sanitizeSafeUrl(product.imageUrl);
+  if (altImgUrl) return formatOut(altImgUrl);
+
+  return formatOut(DEFAULT_HARDWARE_PLACEHOLDER);
+};
+
+/**
  * Returns an array of all Cloudinary image URLs for a product gallery.
- *
- * @param {Object} product - Product document from MongoDB
- * @returns {string[]} Array of image URLs
  */
 export const getGalleryUrls = (product) => {
   if (!product) return [DEFAULT_HARDWARE_PLACEHOLDER];
@@ -132,13 +221,12 @@ export const getGalleryUrls = (product) => {
 };
 
 /**
- * Returns structured media items (images and videos) for gallery viewers.
- *
- * @param {Object} product - Product document from MongoDB
- * @returns {{ url: string, type: 'image' | 'video', public_id?: string }[]} Array of media objects
+ * Returns structured media items (optimized images and videos with WebP posters) for gallery viewers.
  */
 export const getGalleryMedia = (product) => {
-  if (!product) return [{ url: DEFAULT_HARDWARE_PLACEHOLDER, type: 'image' }];
+  if (!product) {
+    return [{ url: optimizeCloudinaryUrl(DEFAULT_HARDWARE_PLACEHOLDER, { width: 1200 }), type: 'image', poster: '' }];
+  }
 
   if (Array.isArray(product.images) && product.images.length > 0) {
     const media = product.images
@@ -147,7 +235,12 @@ export const getGalleryMedia = (product) => {
         if (!safeUrl) return null;
         const isVid = (item && item.resource_type === 'video') || isVideoUrl(safeUrl);
         return {
-          url: safeUrl,
+          url: optimizeCloudinaryUrl(safeUrl, {
+            width: isVid ? 1280 : 1200,
+            resourceType: isVid ? 'video' : 'image'
+          }),
+          rawUrl: safeUrl,
+          poster: isVid ? getVideoPosterUrl(safeUrl, 1000) : '',
           type: isVid ? 'video' : 'image',
           public_id: item?.public_id || ''
         };
@@ -159,10 +252,17 @@ export const getGalleryMedia = (product) => {
 
   const singleImg = sanitizeSafeUrl(product.image);
   if (singleImg) {
-    return [{ url: singleImg, type: isVideoUrl(singleImg) ? 'video' : 'image' }];
+    const isVid = isVideoUrl(singleImg);
+    return [
+      {
+        url: optimizeCloudinaryUrl(singleImg, { width: 1200, resourceType: isVid ? 'video' : 'image' }),
+        poster: isVid ? getVideoPosterUrl(singleImg, 1000) : '',
+        type: isVid ? 'video' : 'image'
+      }
+    ];
   }
 
-  return [{ url: DEFAULT_HARDWARE_PLACEHOLDER, type: 'image' }];
+  return [{ url: optimizeCloudinaryUrl(DEFAULT_HARDWARE_PLACEHOLDER, { width: 1200 }), type: 'image', poster: '' }];
 };
 
 export default getSafeImageUrl;

@@ -12,6 +12,7 @@ import {
 } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
 import { getCachedActiveDeliveryZones } from '../utils/inventory.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 
 const SETTINGS_ALLOWED_FIELDS = [
   'brand_name',
@@ -351,6 +352,14 @@ export const updateSettings = async (req, res, next) => {
       });
     }
 
+    await logAdminAction(req, {
+      action: 'SETTINGS_UPDATED',
+      target_type: 'settings',
+      target_id: settings._id || 'global',
+      target_label: `Version v${newVersion}`,
+      summary: `Updated site settings keys [${Object.keys(updates).join(', ')}] (v${newVersion})`
+    });
+
     invalidateSettingsCaches();
 
     res.status(200).json({
@@ -404,6 +413,14 @@ export const revertSettings = async (req, res, next) => {
         user_agent: 'One-Click Admin Revert'
       });
     }
+
+    await logAdminAction(req, {
+      action: 'SETTINGS_UPDATED',
+      target_type: 'settings',
+      target_id: settings._id || 'global',
+      target_label: `Version v${newVersion} (Revert)`,
+      summary: `Reverted site settings to snapshot from version v${latestAudit.version_number}`
+    });
 
     invalidateSettingsCaches();
 

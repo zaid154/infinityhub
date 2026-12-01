@@ -11,6 +11,7 @@ import {
   sanitizeString
 } from '../middleware/validate.js';
 import { resolveClientIp } from '../middleware/securityMiddleware.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 import {
   getCachedActiveDeliveryZones,
   reserveSaleStockAtomic,
@@ -495,6 +496,18 @@ export const updateOrderStatus = async (req, res, next) => {
     if (admin_notes !== undefined) order.admin_notes = sanitizeString(admin_notes, 1000);
 
     await order.save();
+    await logAdminAction(req, {
+      action: 'ORDER_STATUS_UPDATED',
+      target_type: 'order',
+      target_id: order._id,
+      target_label: order.invoice_number || String(order._id),
+      summary: `Order ${order.invoice_number || order._id}: status "${previousStatus}" -> "${order.order_status}" (payment: ${order.payment_status})`,
+      changes: {
+        previous_order_status: previousStatus,
+        order_status: order.order_status,
+        payment_status: order.payment_status
+      }
+    });
     res.status(200).json({ success: true, message: 'Order status updated successfully', order });
   } catch (error) {
     next(error);
