@@ -42,7 +42,7 @@ export default function WhatsAppFloat() {
       transition={{ duration: 0.4, delay: 0.8, ease: [0.22, 1, 0.36, 1] }}
       className={`fixed right-4 sm:right-5 z-40 pointer-events-auto transition-all duration-300 ${
         cookieBannerActive
-          ? 'bottom-[max(15.5rem,calc(14.5rem+env(safe-area-inset-bottom)))] sm:bottom-5'
+          ? 'bottom-[max(13rem,calc(12rem+env(safe-area-inset-bottom)))] sm:bottom-5'
           : 'bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-5'
       }`}
     >

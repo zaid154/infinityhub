@@ -1,11 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { Cookie, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
 import { useCompany } from '../context/SettingsContext';
 import { useReducedMotionSafe } from '../animations';
 
 const COOKIE_STORAGE_KEY = 'demo_cookie_consent';
+
+function PreferenceSwitch({ checked, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#D4A24C]/50 ${
+        checked
+          ? 'bg-[#0D3B2A] border-[#0D3B2A]'
+          : 'bg-slate-200 border-slate-300'
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+          checked ? 'translate-x-4.5' : 'translate-x-0.5'
+        }`}
+      />
+    </button>
+  );
+}
 
 export default function CookieConsentBanner() {
   const { company } = useCompany();
@@ -14,15 +37,14 @@ export default function CookieConsentBanner() {
   const [visible, setVisible] = useState(false);
   const [showManage, setShowManage] = useState(false);
   const [preferences, setPreferences] = useState({
-    necessary: true, // Always true and locked
-    analytics: true,
+    necessary: true, // Always required
+    analytics: false,
     marketing: false
   });
 
   useEffect(() => {
     const saved = localStorage.getItem(COOKIE_STORAGE_KEY);
     if (!saved) {
-      // Delay slightly for smooth page entrance
       const timer = setTimeout(() => {
         setVisible(true);
         window.dispatchEvent(new CustomEvent('cookieBannerChange', { detail: { visible: true } }));
@@ -50,118 +72,171 @@ export default function CookieConsentBanner() {
     <AnimatePresence>
       {visible && (
         <motion.div
-          initial={shouldReduce ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.95 }}
+          initial={shouldReduce ? { opacity: 0 } : { opacity: 0, y: 20, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={shouldReduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.95 }}
-          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-6 sm:right-auto sm:max-w-md z-[45]"
+          exit={shouldReduce ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.98 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-x-0 bottom-3 sm:bottom-5 z-[45] pointer-events-none px-3 sm:px-20 flex justify-center"
         >
-          <div className="bg-[#072117]/95 backdrop-blur-md border border-[#D4A24C]/40 rounded-3xl p-4 sm:p-6 text-white shadow-[0_20px_50px_rgba(0,0,0,0.45)] space-y-3 sm:space-y-4">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-[#0D3B2A] border border-[#D4A24C]/40 flex items-center justify-center text-[#D4A24C] shrink-0">
-              <Cookie className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-serif font-bold text-[#FAF7F2]">
-                Cookie & Privacy Preferences
-              </h4>
-              <p className="text-[10px] text-[#90b09a]">DPDP Act 2023 & IT Rules 2011</p>
-            </div>
-          </div>
-          <button
-            onClick={() => saveConsent('rejected')}
-            className="text-[#90b09a] hover:text-white transition p-1 cursor-pointer"
-            title="Reject Non-Essential Cookies"
+          <div
+            className={`pointer-events-auto w-full ${
+              showManage ? 'max-w-lg' : 'max-w-3xl'
+            } bg-white/95 backdrop-blur-md border border-[#D4A24C]/40 rounded-2xl shadow-[0_14px_45px_rgba(13,59,42,0.16)] px-4 py-3.5 sm:px-5 sm:py-4 text-[#0D3B2A]`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            {!showManage ? (
+              /* Compact Editorial Horizontal Bar */
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 md:gap-5">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[#FAF7F2] border border-[#D4A24C]/40 flex items-center justify-center text-[#0D3B2A] shrink-0 mt-0.5">
+                    <ShieldCheck className="w-4 h-4 text-[#D4A24C]" />
+                  </div>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-serif font-bold text-[#0D3B2A] tracking-tight">
+                        Your Privacy & Cookies
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => saveConsent('rejected')}
+                        className="md:hidden text-slate-400 hover:text-[#0D3B2A] transition p-1 cursor-pointer"
+                        aria-label="Close cookie preferences"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#5A6B63]">
+                      {brandName} uses essential cookies for account security and your cart. With your permission, optional cookies help improve site performance and recommendations.{' '}
+                      <Link to="/cookie-policy" className="text-[#8A5E12] font-semibold underline hover:text-[#0D3B2A] whitespace-nowrap">
+                        Cookie Policy
+                      </Link>
+                    </p>
+                  </div>
+                </div>
 
-        {/* Content */}
-        <p className="text-[11px] leading-relaxed text-[#FAF7F2]/85">
-          {brandName} uses strictly necessary session cookies for security and order checkout. With your consent, we also store anonymized telemetry to improve our enterprise catalog and lease workflows.{' '}
-          <Link to="/cookie-policy" className="text-[#D4A24C] underline hover:text-[#FAF7F2]">
-            Read Cookie Policy
-          </Link>
-          .
-        </p>
-
-        {/* Granular Management Toggle Pane */}
-        {showManage && (
-          <div className="p-3 bg-[#0D3B2A]/70 border border-[#D4A24C]/25 rounded-2xl space-y-2.5 text-[11px]">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="font-bold text-white block">Strictly Necessary</span>
-                <span className="text-[10px] text-[#90b09a]">Session auth & CSRF protection</span>
+                {/* Action Row */}
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowManage(true)}
+                    className="px-3 py-2 text-[11px] font-semibold text-[#5A6B63] hover:text-[#0D3B2A] underline transition cursor-pointer whitespace-nowrap"
+                  >
+                    Manage
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveConsent('rejected')}
+                    className="flex-1 sm:flex-initial min-h-9 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#f2ece0] text-[#0D3B2A] border border-[#D4A24C]/35 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+                  >
+                    Essential Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveConsent('accepted')}
+                    className="flex-1 sm:flex-initial min-h-9 px-4 py-2 rounded-xl bg-[#0D3B2A] hover:bg-[#153423] text-white border border-[#D4A24C]/40 text-[11px] font-bold transition shadow-sm cursor-pointer whitespace-nowrap"
+                  >
+                    Accept All
+                  </button>
+                </div>
               </div>
-              <span className="text-[10px] font-mono text-[#D4A24C] uppercase font-bold">Required</span>
-            </div>
+            ) : (
+              /* Clean Preferences Modal Card */
+              <div className="space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-[#FAF7F2] border border-[#D4A24C]/40 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-4 h-4 text-[#D4A24C]" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-serif font-bold text-[#0D3B2A]">
+                        Privacy & Cookie Settings
+                      </h4>
+                      <p className="text-[11px] text-[#5A6B63]">
+                        Choose how {brandName} may use optional cookies during your visit.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => saveConsent('rejected')}
+                    className="text-slate-400 hover:text-[#0D3B2A] transition p-1 cursor-pointer"
+                    aria-label="Close privacy settings"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-            <div className="flex items-center justify-between pt-1 border-t border-white/10">
-              <div>
-                <span className="font-bold text-white block">Analytics Telemetry</span>
-                <span className="text-[10px] text-[#90b09a]">Catalog navigation performance</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={preferences.analytics}
-                onChange={(e) => setPreferences({ ...preferences, analytics: e.target.checked })}
-                className="w-4 h-4 accent-[#D4A24C] rounded cursor-pointer"
-              />
-            </div>
+                <div className="bg-[#FAF7F2] border border-[#D4A24C]/30 rounded-xl divide-y divide-[#D4A24C]/20 text-xs">
+                  <div className="flex items-center justify-between gap-3 p-3">
+                    <div>
+                      <span className="font-semibold text-[#0D3B2A] block">Essential Cookies</span>
+                      <span className="text-[11px] text-[#5A6B63]">
+                        Required for account sign-in, security, and shopping cart.
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#8A5E12] bg-white px-2.5 py-1 rounded-full border border-[#D4A24C]/35 uppercase font-bold shrink-0">
+                      Always Active
+                    </span>
+                  </div>
 
-            <div className="flex items-center justify-between pt-1 border-t border-white/10">
-              <div>
-                <span className="font-bold text-white block">Marketing & Inquiries</span>
-                <span className="text-[10px] text-[#90b09a]">B2B catalog recommendations</span>
+                  <div className="flex items-center justify-between gap-3 p-3">
+                    <div>
+                      <span className="font-semibold text-[#0D3B2A] block">Performance & Insights</span>
+                      <span className="text-[11px] text-[#5A6B63]">
+                        Helps us understand page speed and improve product search.
+                      </span>
+                    </div>
+                    <PreferenceSwitch
+                      checked={preferences.analytics}
+                      label="Toggle Performance & Insights cookies"
+                      onChange={(val) => setPreferences({ ...preferences, analytics: val })}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 p-3">
+                    <div>
+                      <span className="font-semibold text-[#0D3B2A] block">Tailored Suggestions</span>
+                      <span className="text-[11px] text-[#5A6B63]">
+                        Helps highlight relevant hardware and rental plans for you.
+                      </span>
+                    </div>
+                    <PreferenceSwitch
+                      checked={preferences.marketing}
+                      label="Toggle Tailored Suggestions cookies"
+                      onChange={(val) => setPreferences({ ...preferences, marketing: val })}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowManage(false)}
+                    className="px-3 py-2 text-[11px] font-semibold text-[#5A6B63] hover:text-[#0D3B2A] transition cursor-pointer"
+                  >
+                    ← Back
+                  </button>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => saveConsent('rejected')}
+                      className="min-h-9 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#f2ece0] text-[#0D3B2A] border border-[#D4A24C]/35 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      Essential Only
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => saveConsent('custom', preferences)}
+                      className="min-h-9 px-4 py-2 rounded-xl bg-[#0D3B2A] hover:bg-[#153423] text-white border border-[#D4A24C]/40 text-[11px] font-bold transition shadow-sm cursor-pointer"
+                    >
+                      Save Preferences
+                    </button>
+                  </div>
+                </div>
               </div>
-              <input
-                type="checkbox"
-                checked={preferences.marketing}
-                onChange={(e) => setPreferences({ ...preferences, marketing: e.target.checked })}
-                className="w-4 h-4 accent-[#D4A24C] rounded cursor-pointer"
-              />
-            </div>
+            )}
           </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {showManage ? (
-            <button
-              onClick={() => saveConsent('custom', preferences)}
-              className="flex-1 min-h-11 sm:min-h-9 py-2.5 sm:py-2 px-3.5 rounded-full bg-[#D4A24C] hover:bg-[#c5943b] text-[#072117] text-xs sm:text-[11px] font-bold uppercase tracking-wider transition cursor-pointer text-center flex items-center justify-center active:scale-98"
-            >
-              Save Preferences
-            </button>
-          ) : (
-            <>
-              <button
-                onClick={() => saveConsent('accepted')}
-                className="flex-1 min-h-11 sm:min-h-9 py-2.5 sm:py-2 px-3.5 rounded-full bg-[#D4A24C] hover:bg-[#c5943b] text-[#072117] text-xs sm:text-[11px] font-bold uppercase tracking-wider transition cursor-pointer text-center shadow-xs flex items-center justify-center active:scale-98"
-              >
-                Accept All
-              </button>
-              <button
-                onClick={() => saveConsent('rejected')}
-                className="flex-1 min-h-11 sm:min-h-9 py-2.5 sm:py-2 px-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs sm:text-[11px] font-bold uppercase tracking-wider transition cursor-pointer text-center border border-white/15 flex items-center justify-center active:scale-98"
-              >
-                Reject Non-Essential
-              </button>
-              <button
-                onClick={() => setShowManage(true)}
-                className="w-full min-h-9 py-1.5 text-center text-[11px] sm:text-[10px] text-[#90b09a] hover:text-[#D4A24C] underline transition cursor-pointer flex items-center justify-center"
-              >
-                Customize Preferences
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </motion.div>
-  )}
-</AnimatePresence>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
