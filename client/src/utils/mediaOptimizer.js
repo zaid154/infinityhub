@@ -108,6 +108,51 @@ export const convertImageToWebP = async (file, { maxDimension = 1400, quality = 
 };
 
 /**
+ * Inspects local video dimensions and duration using HTMLVideoElement metadata
+ * before uploading bytes over the network. Always revokes temporary Object URLs.
+ */
+export const inspectVideoMetadata = (file) =>
+  new Promise((resolve) => {
+    if (!file || typeof URL === 'undefined' || typeof document === 'undefined') {
+      resolve({ valid: true, width: 0, height: 0, duration: 0 });
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const videoEl = document.createElement('video');
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      videoEl.removeAttribute('src');
+      videoEl.load();
+      URL.revokeObjectURL(objectUrl);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      finish({ valid: true, width: 0, height: 0, duration: 0 });
+    }, 8000);
+
+    videoEl.preload = 'metadata';
+    videoEl.muted = true;
+    videoEl.onloadedmetadata = () => {
+      finish({
+        valid: true,
+        width: Number(videoEl.videoWidth) || 0,
+        height: Number(videoEl.videoHeight) || 0,
+        duration: Number.isFinite(videoEl.duration) ? videoEl.duration : 0
+      });
+    };
+    videoEl.onerror = () => {
+      finish({ valid: false, width: 0, height: 0, duration: 0, reason: 'Unreadable or corrupted video file' });
+    };
+    videoEl.src = objectUrl;
+  });
+
+/**
  * Streams a product video directly from Admin browser to Cloudinary using a server-issued
  * short-lived HMAC signature, avoiding Render Free 512MB RAM and proxy timeouts.
  */
@@ -147,7 +192,10 @@ export const uploadVideoDirectToCloudinary = (file, signaturePayload, onProgress
             public_id: parsed.public_id || '',
             resource_type: 'video',
             format: parsed.format || 'mp4',
-            bytes: parsed.bytes || file.size
+            bytes: Number(parsed.bytes) || file.size,
+            width: Number(parsed.width) || 0,
+            height: Number(parsed.height) || 0,
+            duration: Number(parsed.duration) || 0
           });
           return;
         }

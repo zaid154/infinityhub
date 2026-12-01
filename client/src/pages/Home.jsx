@@ -135,14 +135,14 @@ export default function Home() {
           fetchPriority="high"
           className="absolute inset-0 w-full h-full object-cover object-center z-0 opacity-85 filter contrast-105 brightness-100 pointer-events-none"
         />
-        {isDesktop && showHeroVideo && (
+        {isDesktop && showHeroVideo && !shouldReduce && (
           <video
             ref={heroVideoRef}
             autoPlay
             loop
             muted
             playsInline
-            preload="auto"
+            preload="metadata"
             poster="/videos/hero-ambient-poster.jpg"
             className="absolute inset-0 w-full h-full object-cover object-center z-0 opacity-85 filter contrast-105 brightness-100 pointer-events-none"
           >

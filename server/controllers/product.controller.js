@@ -64,7 +64,18 @@ const sanitizeImages = (images) => {
     const public_id = providedPid || (isCloudinaryUrl(url) ? extractCloudinaryPublicId(url) : '');
     const resource_type = inferResourceType(typeof item === 'object' && item !== null ? { ...item, url } : url);
 
-    normalized.push({ url, public_id, resource_type });
+    const entry = { url, public_id, resource_type };
+    if (typeof item === 'object' && item !== null) {
+      if (typeof item.format === 'string' && item.format.trim()) entry.format = item.format.trim().slice(0, 20);
+      if (typeof item.codec === 'string' && item.codec.trim()) entry.codec = item.codec.trim().slice(0, 30);
+      if (typeof item.has_audio === 'boolean') entry.has_audio = item.has_audio;
+      for (const numField of ['width', 'height', 'duration_sec', 'original_bytes', 'optimized_bytes', 'compression_ratio_pct']) {
+        const val = Number(item[numField]);
+        if (Number.isFinite(val) && val >= 0) entry[numField] = val;
+      }
+    }
+
+    normalized.push(entry);
     if (normalized.length >= 20) break;
   }
 

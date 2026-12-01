@@ -25,6 +25,7 @@ import { getVideoPosterUrl, isVideoUrl } from '../../utils/imageHelper';
 import {
   convertImageToWebP,
   formatFileSize,
+  inspectVideoMetadata,
   uploadVideoDirectToCloudinary
 } from '../../utils/mediaOptimizer';
 import { SPEC_PRESETS, PRESET_OPTIONS, formatSpecLabel } from '../../constants/productPresets';
@@ -185,7 +186,7 @@ export default function AdminProductForm() {
     }
   }, [id, isEdit]);
 
-  // Handle Multi-media: convert photos to compact WebP, stream videos directly to Cloudinary
+  // Handle Multi-media: convert photos to WebP, validate & optimize videos via signed Cloudinary pipeline
   const handleMediaUpload = async (e) => {
     const selectedFiles = Array.from(e.target.files || []);
     if (selectedFiles.length === 0) return;
@@ -194,8 +195,8 @@ export default function AdminProductForm() {
     const videoFiles = selectedFiles.filter((f) => f.type?.toLowerCase().startsWith('video/'));
 
     for (const vid of videoFiles) {
-      if (vid.size > 60 * 1024 * 1024) {
-        toast.error(`Video "${vid.name}" exceeds the 60 MB limit.`);
+      if (vid.size > 100 * 1024 * 1024) {
+        toast.error(`Video "${vid.name}" exceeds the 100 MB limit.`);
         e.target.value = null;
         return;
       }
@@ -225,7 +226,13 @@ export default function AdminProductForm() {
             newlyAddedMedia.push({
               url: item.url,
               public_id: item.public_id || '',
-              resource_type: item.resource_type === 'video' || isVideoUrl(item.url) ? 'video' : 'image'
+              resource_type: item.resource_type === 'video' || isVideoUrl(item.url) ? 'video' : 'image',
+              format: item.format || 'webp',
+              width: item.width || 0,
+              height: item.height || 0,
+              original_bytes: item.original_bytes || 0,
+              optimized_bytes: item.optimized_bytes || 0,
+              compression_ratio_pct: item.compression_ratio_pct || 0
             });
           });
           if (originalBytes > optimizedBytes) {
@@ -240,25 +247,76 @@ export default function AdminProductForm() {
 
       for (let i = 0; i < videoFiles.length; i++) {
         const videoFile = videoFiles[i];
-        setUploadStatusText(`Preparing secure video upload (${i + 1}/${videoFiles.length})...`);
+        setUploadStatusText(`Inspecting video dimensions & duration (${i + 1}/${videoFiles.length})...`);
+        const meta = await inspectVideoMetadata(videoFile);
+        if (!meta.valid) {
+          throw new Error(meta.reason || `Video "${videoFile.name}" could not be decoded.`);
+        }
+        if (meta.duration > 120) {
+          throw new Error(`Video "${videoFile.name}" is ${Math.round(meta.duration)}s (maximum allowed is 120s).`);
+        }
+
+        setUploadStatusText(`Preparing optimized video policy (${i + 1}/${videoFiles.length})...`);
         const sigRes = await api.post('/upload/signature', {
           resource_type: 'video',
-          fileSize: videoFile.size
+          fileSize: videoFile.size,
+          width: meta.width,
+          height: meta.height,
+          duration: meta.duration
         });
 
         const uploadedVideo = await uploadVideoDirectToCloudinary(videoFile, sigRes.data, (pct) => {
-          setUploadStatusText(`Uploading video ${i + 1}/${videoFiles.length} to Cloudinary (${pct}%)...`);
+          setUploadStatusText(`Uploading & compressing video ${i + 1}/${videoFiles.length} (${pct}%)...`);
         });
 
-        if (uploadedVideo.public_id) {
-          sessionUploadedRef.current.add(uploadedVideo.public_id);
-        }
-        newlyAddedMedia.push({
+        let verifiedMedia = {
           url: uploadedVideo.url,
           public_id: uploadedVideo.public_id || '',
-          resource_type: 'video'
-        });
-        toast.success(`Video "${videoFile.name}" uploaded & queued for fast playback!`);
+          resource_type: 'video',
+          format: uploadedVideo.format || 'mp4',
+          width: uploadedVideo.width || meta.width || 0,
+          height: uploadedVideo.height || meta.height || 0,
+          duration_sec: uploadedVideo.duration || meta.duration || 0,
+          original_bytes: videoFile.size,
+          optimized_bytes: uploadedVideo.bytes || videoFile.size
+        };
+
+        if (uploadedVideo.public_id) {
+          setUploadStatusText(`Verifying compressed asset on Cloudinary (${i + 1}/${videoFiles.length})...`);
+          try {
+            const verifyRes = await api.post('/upload/verify-video', {
+              public_id: uploadedVideo.public_id,
+              original_bytes: videoFile.size,
+              source_width: meta.width,
+              source_height: meta.height,
+              strategy: sigRes.data?.strategy || 'cloudinary_incoming'
+            });
+            if (verifyRes.data?.success && verifyRes.data.media) {
+              verifiedMedia = verifyRes.data.media;
+            }
+          } catch (verifyErr) {
+            await api.delete('/upload/images', {
+              data: { public_id: uploadedVideo.public_id, resource_type: 'video' }
+            }).catch(() => {});
+            throw verifyErr;
+          }
+        }
+
+        if (verifiedMedia.public_id) {
+          sessionUploadedRef.current.add(verifiedMedia.public_id);
+        }
+        newlyAddedMedia.push(verifiedMedia);
+
+        const origSz = verifiedMedia.original_bytes || videoFile.size;
+        const optSz = verifiedMedia.optimized_bytes || origSz;
+        if (origSz > optSz && optSz > 0) {
+          const pct = Math.round(((origSz - optSz) / origSz) * 1000) / 10;
+          toast.success(
+            `Video optimized: ${formatFileSize(origSz)} -> ${formatFileSize(optSz)} MP4 (${pct}% saved)`
+          );
+        } else {
+          toast.success(`Video "${videoFile.name}" uploaded cleanly to Cloudinary!`);
+        }
       }
 
       if (newlyAddedMedia.length > 0) {
@@ -996,7 +1054,7 @@ export default function AdminProductForm() {
                     Click or drag hardware photos & demonstration videos here
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Photos auto-convert to compact WebP; Videos (MP4/WebM/MOV up to 60MB) upload directly to Cloudinary
+                    Photos auto-convert to WebP; Videos (MP4/WebM/MOV up to 100MB / 120s) optimize &amp; stream to Cloudinary
                   </p>
                 </>
               )}
@@ -1111,7 +1169,7 @@ export default function AdminProductForm() {
                             <video
                               src={img.url}
                               poster={getVideoPosterUrl(img.url, 400) || undefined}
-                              preload="metadata"
+                              preload="none"
                               className="w-full h-full object-cover opacity-85"
                               muted
                               playsInline

@@ -231,9 +231,9 @@ export default function ProductDetail() {
                   key={currentMedia.url}
                   src={currentMedia.url}
                   poster={currentMedia.poster || undefined}
-                  preload="metadata"
+                  preload="none"
                   controls
-                  muted
+                  controlsList="nodownload"
                   playsInline
                   className="relative z-10 w-full h-full object-contain"
                 />

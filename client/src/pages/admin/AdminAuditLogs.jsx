@@ -12,17 +12,22 @@ import {
   ChevronRight,
   AlertTriangle,
   CheckCircle2,
-  XCircle
+  XCircle,
+  HardDrive,
+  Film,
+  Trash2
 } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import ThemeSelect from '../../components/ThemeSelect';
+import { formatFileSize } from '../../utils/mediaOptimizer';
 
 const TABS = [
   { id: 'auth', label: 'Auth & Account', icon: KeyRound },
   { id: 'payment', label: 'Payment & Security', icon: CreditCard },
   { id: 'email', label: 'Email & OTP Delivery', icon: Mail },
-  { id: 'admin', label: 'Admin Activity', icon: UserCog }
+  { id: 'admin', label: 'Admin Activity', icon: UserCog },
+  { id: 'media', label: 'Media & Storage', icon: HardDrive }
 ];
 
 const AUTH_EVENTS = [
@@ -182,6 +187,9 @@ export default function AdminAuditLogs() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [settledKey, setSettledKey] = useState('');
+  const [mediaStats, setMediaStats] = useState(null);
+  const [orphanReport, setOrphanReport] = useState(null);
+  const [scanningOrphans, setScanningOrphans] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -231,6 +239,8 @@ export default function AdminAuditLogs() {
     } else if (activeTab === 'admin') {
       endpoint = '/admin/logs/admin';
       if (eventFilter !== 'all') params.action = eventFilter;
+    } else if (activeTab === 'media') {
+      endpoint = '/admin/media/telemetry';
     }
 
     api.get(endpoint, { params })
@@ -239,6 +249,13 @@ export default function AdminAuditLogs() {
         setLogs(res.data.logs || []);
         setTotal(res.data.total || 0);
         setTotalPages(res.data.totalPages || 1);
+        if (activeTab === 'media') {
+          setMediaStats({
+            cloudinary: res.data.cloudinary,
+            compression: res.data.compression,
+            policy: res.data.policy
+          });
+        }
       })
       .catch((err) => {
         console.error('[AuditLogs Load Error]', err);
@@ -306,6 +323,21 @@ export default function AdminAuditLogs() {
         l.latencyMs || 0,
         l.errorMessage || ''
       ]);
+    } else if (activeTab === 'media') {
+      headers = ['Time', 'Kind', 'Status', 'Strategy', 'Original Bytes', 'Optimized Bytes', 'Saved Bytes', 'Saved %', 'Resolution', 'Duration (s)', 'Codec'];
+      rows = logs.map((l) => [
+        formatIstTime(l.createdAt),
+        l.media_kind,
+        l.status,
+        l.strategy,
+        l.original_bytes || 0,
+        l.optimized_bytes || 0,
+        l.saved_bytes || 0,
+        l.saved_pct || 0,
+        l.output_width ? `${l.output_width}x${l.output_height}` : '',
+        l.duration_sec || 0,
+        l.codec || l.format || ''
+      ]);
     } else {
       headers = ['Time', 'Admin Email', 'Action', 'Target Type', 'Target', 'Summary', 'IP'];
       rows = logs.map((l) => [
@@ -330,6 +362,41 @@ export default function AdminAuditLogs() {
     link.remove();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${logs.length} row(s) to CSV`);
+  };
+
+  const handleScanOrphans = async () => {
+    setScanningOrphans(true);
+    try {
+      const res = await api.get('/admin/media/orphans');
+      if (res.data?.success) {
+        setOrphanReport(res.data);
+        toast.success(`Dry-run scan complete: ${res.data.orphanCount} unreferenced file(s) found.`);
+      }
+    } catch {
+      toast.error('Failed to scan Cloudinary folder.');
+    } finally {
+      setScanningOrphans(false);
+    }
+  };
+
+  const handlePurgeOrphans = async () => {
+    if (!orphanReport?.orphanCount) return;
+    if (!window.confirm(`Permanently delete ${orphanReport.orphanCount} unreferenced Cloudinary asset(s)? Active product media will not be touched.`)) {
+      return;
+    }
+    setScanningOrphans(true);
+    try {
+      const res = await api.post('/admin/media/orphans/cleanup', { dryRun: false, confirm: true });
+      if (res.data?.success) {
+        toast.success(`Purged ${res.data.purged?.length || 0} unreferenced Cloudinary asset(s).`);
+        setOrphanReport(null);
+        setRefreshTick((t) => t + 1);
+      }
+    } catch {
+      toast.error('Orphan purge failed.');
+    } finally {
+      setScanningOrphans(false);
+    }
   };
 
   const eventOptions =
@@ -428,7 +495,99 @@ export default function AdminAuditLogs() {
         })}
       </div>
 
+      {/* Media Storage & Compression Health Panel (when Media & Storage tab active) */}
+      {activeTab === 'media' && mediaStats && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-4 rounded-2xl bg-white border border-[#D4A24C]/25 shadow-xs space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500 font-bold block">
+                Cloudinary Credits ({mediaStats.cloudinary?.plan})
+              </span>
+              <span className="text-lg font-bold text-[#0D3B2A] font-serif block">
+                {mediaStats.cloudinary?.creditsUsed ?? 0} / {mediaStats.cloudinary?.creditsLimit ?? 25} credits
+              </span>
+              <span className="text-[11px] text-slate-500 block">
+                Bandwidth: {formatFileSize(mediaStats.cloudinary?.bandwidthBytes)} • Transforms: {mediaStats.cloudinary?.transformationsCount ?? 0}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-[#D4A24C]/25 shadow-xs space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500 font-bold block">
+                Stored Media Footprint
+              </span>
+              <span className="text-lg font-bold text-[#0D3B2A] font-serif block">
+                {formatFileSize(mediaStats.cloudinary?.totalStorageBytes)} Total
+              </span>
+              <span className="text-[11px] text-slate-500 block">
+                Videos ({mediaStats.cloudinary?.storedVideoCount ?? 0}): {formatFileSize(mediaStats.cloudinary?.storedVideoBytes)}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#D4A24C]/40 shadow-xs space-y-1">
+              <span className="text-[10px] font-mono uppercase text-[#8A5E12] font-bold block">
+                Video Compression Savings
+              </span>
+              <span className="text-lg font-bold text-[#0D3B2A] font-serif block">
+                {formatFileSize(mediaStats.compression?.videoSavedBytes)} ({mediaStats.compression?.videoSavedPct ?? 0}%)
+              </span>
+              <span className="text-[11px] text-[#5A6B63] block">
+                {formatFileSize(mediaStats.compression?.videoOriginalBytes)} → {formatFileSize(mediaStats.compression?.videoOptimizedBytes)}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-[#D4A24C]/25 shadow-xs space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500 font-bold block">
+                Upload Pipeline Health
+              </span>
+              <span className="text-lg font-bold text-emerald-700 font-serif block">
+                {mediaStats.compression?.successRatePct ?? 100}% Success
+              </span>
+              <span className="text-[11px] text-slate-500 block">
+                Total: {mediaStats.compression?.totalUploads ?? 0} ({mediaStats.compression?.failedUploads ?? 0} failed/rejected)
+              </span>
+            </div>
+          </div>
+
+          {/* Safe Dry-Run Orphan Scanner */}
+          <div className="bg-white p-4 rounded-2xl border border-[#D4A24C]/25 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div>
+              <span className="font-bold text-[#0D3B2A] flex items-center gap-1.5">
+                <Film className="w-4 h-4 text-[#D4A24C]" />
+                Unreferenced Asset Scanner (Max {mediaStats.policy?.maxFileSizeMb}MB / {mediaStats.policy?.maxDurationSec}s / {mediaStats.policy?.maxResolution}p {mediaStats.policy?.preferredCodec?.toUpperCase()})
+              </span>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {orphanReport
+                  ? `Scanned ${orphanReport.totalScanned} asset(s): ${orphanReport.orphanCount} unreferenced orphan(s) (${formatFileSize(orphanReport.totalOrphanBytes)}).`
+                  : 'Run a read-only dry-run scan to detect any leftover Cloudinary media not attached to active catalog products.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleScanOrphans}
+                disabled={scanningOrphans}
+                className="px-3.5 py-2 rounded-full bg-[#FAF7F2] border border-[#D4A24C]/50 text-[#0D3B2A] hover:bg-[#F3E8D2] font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {scanningOrphans ? 'Scanning...' : 'Dry-Run Scan'}
+              </button>
+              {orphanReport?.orphanCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePurgeOrphans}
+                  disabled={scanningOrphans}
+                  className="px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Purge {orphanReport.orphanCount} Orphans</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Filter Toolbar */}
+      {activeTab !== 'media' && (
       <div className="bg-white p-4 rounded-3xl border border-[#D4A24C]/25 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
         <div className="relative lg:col-span-2">
           <Search className="w-4 h-4 text-[#8A5E12] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -527,6 +686,7 @@ export default function AdminAuditLogs() {
           />
         </div>
       </div>
+      )}
 
       {/* Table */}
       <div className="bg-white rounded-3xl border border-[#D4A24C]/25 shadow-sm overflow-hidden">
@@ -577,6 +737,15 @@ export default function AdminAuditLogs() {
                       <th className="py-3 px-4 font-bold">Target</th>
                       <th className="py-3 px-4 font-bold">Summary</th>
                       <th className="py-3 px-4 font-bold">IP</th>
+                    </>
+                  )}
+                  {activeTab === 'media' && (
+                    <>
+                      <th className="py-3 px-4 font-bold">Media &amp; Tier</th>
+                      <th className="py-3 px-4 font-bold">Status</th>
+                      <th className="py-3 px-4 font-bold">Original → Optimized</th>
+                      <th className="py-3 px-4 font-bold">Saved</th>
+                      <th className="py-3 px-4 font-bold">Resolution / Codec</th>
                     </>
                   )}
                 </tr>
@@ -665,6 +834,36 @@ export default function AdminAuditLogs() {
                         </td>
                         <td className="py-3 px-4 text-slate-600 max-w-sm">{row.summary || '—'}</td>
                         <td className="py-3 px-4 font-mono text-[11px] text-slate-500">{row.ip_address || '—'}</td>
+                      </>
+                    )}
+
+                    {activeTab === 'media' && (
+                      <>
+                        <td className="py-3 px-4">
+                          <span className="font-mono font-bold uppercase text-[#0D3B2A] block">
+                            {row.media_kind} ({row.orientation || 'auto'})
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {row.strategy} • {row.source_tier}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                          {formatFileSize(row.original_bytes)} → <strong>{formatFileSize(row.optimized_bytes)}</strong>
+                        </td>
+                        <td className="py-3 px-4 font-mono font-bold text-emerald-700 whitespace-nowrap">
+                          {row.saved_bytes > 0 ? `${formatFileSize(row.saved_bytes)} (${row.saved_pct}%)` : '—'}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                          <span className="block">
+                            {row.output_width ? `${row.output_width}×${row.output_height}` : '—'} • {row.codec || row.format || '—'}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {row.duration_sec ? `${Math.round(row.duration_sec)}s` : 'Static'} {row.error_message ? `• ${row.error_message}` : ''}
+                          </span>
+                        </td>
                       </>
                     )}
                   </tr>

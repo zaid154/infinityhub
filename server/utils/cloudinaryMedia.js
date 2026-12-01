@@ -88,19 +88,66 @@ export const extractCloudinaryPublicId = (url) => {
 };
 
 /**
- * Destroys a single Cloudinary asset with explicit resource_type and CDN cache invalidation.
+ * Destroys a Cloudinary asset idempotently with bounded retry backoff on transient errors
+ * and explicit resource_type ('image' | 'video') + CDN cache invalidation.
  */
-export const destroyCloudinaryAsset = async (publicId, resourceType = 'image') => {
+export const destroyCloudinaryAsset = async (publicId, resourceType = 'image', { maxAttempts = 3 } = {}) => {
   const cleanId = normalizePublicId(publicId);
   if (!cleanId) {
     return { skipped: true, reason: 'invalid_public_id' };
   }
 
   const normalizedType = resourceType === 'video' ? 'video' : 'image';
-  return cloudinary.uploader.destroy(cleanId, {
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const result = await cloudinary.uploader.destroy(cleanId, {
+        resource_type: normalizedType,
+        invalidate: true
+      });
+      return { ...result, attempts: attempt };
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        const delayMs = attempt * 450;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+
+  throw lastError;
+};
+
+/**
+ * Queries authoritative Cloudinary asset metadata so duration, resolution, codec, and stored bytes
+ * are verified server-side instead of trusting client-reported metadata.
+ */
+export const fetchAuthoritativeCloudinaryAsset = async (publicId, resourceType = 'video') => {
+  const cleanId = normalizePublicId(publicId);
+  if (!cleanId) return null;
+
+  const normalizedType = resourceType === 'video' ? 'video' : 'image';
+  const info = await cloudinary.api.resource(cleanId, {
     resource_type: normalizedType,
-    invalidate: true
+    image_metadata: true,
+    media_metadata: true
   });
+
+  return {
+    public_id: info.public_id || cleanId,
+    resource_type: normalizedType,
+    url: info.secure_url || info.url || '',
+    format: String(info.format || '').toLowerCase(),
+    bytes: Number(info.bytes) || 0,
+    width: Number(info.width) || 0,
+    height: Number(info.height) || 0,
+    duration: Number(info.duration) || 0,
+    codec: String(info.video?.codec || '').toLowerCase(),
+    bitRate: Number(info.bit_rate) || 0,
+    hasAudio: Boolean(info.audio && Object.keys(info.audio).length > 0 && info.audio.codec !== 'none'),
+    created_at: info.created_at || null
+  };
 };
 
 /**
@@ -148,7 +195,7 @@ export const cleanupOrphanedProductMedia = async (mediaItems, { excludeProductId
         }
 
         const result = await destroyCloudinaryAsset(publicId, resourceType);
-        destroyed.push({ publicId, resourceType, result: result?.result || 'ok' });
+        destroyed.push({ publicId, resourceType, result: result?.result || 'ok', attempts: result?.attempts || 1 });
       } catch (err) {
         console.error('[Cloudinary Cleanup Notice]', publicId, err?.message || err);
         skipped.push({ publicId, resourceType, reason: err?.message || 'destroy_error' });
@@ -157,4 +204,82 @@ export const cleanupOrphanedProductMedia = async (mediaItems, { excludeProductId
   );
 
   return { destroyed, skipped };
+};
+
+/**
+ * Scans Cloudinary folder assets against active MongoDB Product.images references.
+ * Safe dryRun mode detects unreferenced orphan files without modifying storage unless confirmExecute=true.
+ */
+export const scanOrphanedCloudinaryAssets = async ({
+  dryRun = true,
+  confirmExecute = false,
+  folder = process.env.CLOUDINARY_FOLDER || 'technova-hardware',
+  maxResults = 100
+} = {}) => {
+  const products = await Product.find({}, { images: 1 }).lean();
+  const activePublicIds = new Set();
+
+  for (const p of products) {
+    for (const img of p.images || []) {
+      const pid =
+        normalizePublicId(img?.public_id) ||
+        extractCloudinaryPublicId(typeof img === 'string' ? img : img?.url);
+      if (pid) activePublicIds.add(pid);
+    }
+  }
+
+  const [imgRes, vidRes] = await Promise.all([
+    cloudinary.api.resources({
+      type: 'upload',
+      resource_type: 'image',
+      prefix: folder,
+      max_results: maxResults
+    }).catch(() => ({ resources: [] })),
+    cloudinary.api.resources({
+      type: 'upload',
+      resource_type: 'video',
+      prefix: folder,
+      max_results: maxResults
+    }).catch(() => ({ resources: [] }))
+  ]);
+
+  const allResources = [
+    ...(imgRes?.resources || []).map((r) => ({ ...r, resource_type: 'image' })),
+    ...(vidRes?.resources || []).map((r) => ({ ...r, resource_type: 'video' }))
+  ];
+
+  // Never flag catalog/seed folder assets or active product attachments as removable orphans without match
+  const orphans = allResources
+    .filter((r) => !activePublicIds.has(r.public_id))
+    .map((r) => ({
+      public_id: r.public_id,
+      resource_type: r.resource_type,
+      bytes: Number(r.bytes) || 0,
+      format: r.format || '',
+      secure_url: r.secure_url || '',
+      created_at: r.created_at || null
+    }));
+
+  const totalOrphanBytes = orphans.reduce((acc, item) => acc + item.bytes, 0);
+  const purged = [];
+
+  if (!dryRun && confirmExecute && orphans.length > 0) {
+    for (const item of orphans) {
+      const out = await destroyCloudinaryAsset(item.public_id, item.resource_type).catch((err) => ({
+        error: err?.message || 'failed'
+      }));
+      purged.push({ public_id: item.public_id, resource_type: item.resource_type, result: out?.result || out?.error });
+    }
+  }
+
+  return {
+    dryRun: dryRun || !confirmExecute,
+    folder,
+    activeReferencedCount: activePublicIds.size,
+    totalScanned: allResources.length,
+    orphanCount: orphans.length,
+    totalOrphanBytes,
+    orphans,
+    purged
+  };
 };

@@ -1,7 +1,7 @@
 import multer from 'multer';
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB max per image (Cloudinary Free tier ceiling)
-export const MAX_VIDEO_BYTES = 60 * 1024 * 1024; // 60MB max per video clip
+export const MAX_VIDEO_BYTES = Math.min(100, Math.max(5, Number(process.env.VIDEO_MAX_SIZE_MB || 100))) * 1024 * 1024; // Default 100MB
 
 // Use memory storage for validated WebP images / direct-stream fallback
 const storage = multer.memoryStorage();

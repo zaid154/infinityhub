@@ -67,7 +67,16 @@ const productSchema = new mongoose.Schema(
       {
         url: { type: String, required: true },
         public_id: { type: String, default: '' },
-        resource_type: { type: String, default: 'image' }
+        resource_type: { type: String, default: 'image' },
+        format: { type: String, default: '' },
+        width: { type: Number, default: 0 },
+        height: { type: Number, default: 0 },
+        duration_sec: { type: Number, default: 0 },
+        codec: { type: String, default: '' },
+        has_audio: { type: Boolean, default: false },
+        original_bytes: { type: Number, default: 0 },
+        optimized_bytes: { type: Number, default: 0 },
+        compression_ratio_pct: { type: Number, default: 0 }
       }
     ],
     media_layout: {
