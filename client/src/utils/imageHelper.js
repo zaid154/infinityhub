@@ -141,9 +141,66 @@ export const getVideoPosterUrl = (url, width = 800) => {
 };
 
 /**
- * Returns an optimized thumbnail/image URL for a product directly from MongoDB / Cloudinary.
- * Prefers still photos over videos so <img> cards never try to render an MP4 stream.
- * Accepts numeric index OR { index, width } options cleanly.
+ * Returns the product's #1 Cover media descriptor ({ type: 'video' | 'image', url, poster })
+ * strictly respecting Position #1 set in AdminProductForm.
+ */
+export const getPrimaryCoverMedia = (product, { width = 600 } = {}) => {
+  const defaultPhoto = optimizeCloudinaryUrl(DEFAULT_HARDWARE_PLACEHOLDER, { width, resourceType: 'image' });
+  if (!product) return { type: 'image', url: defaultPhoto, poster: '' };
+
+  if (Array.isArray(product.images) && product.images.length > 0) {
+    const normalized = product.images
+      .map((item) => {
+        const safeUrl = sanitizeSafeUrl(typeof item === 'string' ? item : item?.url);
+        if (!safeUrl) return null;
+        const isVid = (item && item.resource_type === 'video') || isVideoUrl(safeUrl);
+        return { safeUrl, isVid };
+      })
+      .filter(Boolean);
+
+    const cover = normalized[0];
+    if (cover) {
+      if (cover.isVid) {
+        const fallbackPhoto = normalized.find((m) => !m.isVid)?.safeUrl || '';
+        const poster =
+          getVideoPosterUrl(cover.safeUrl, width) ||
+          (fallbackPhoto ? optimizeCloudinaryUrl(fallbackPhoto, { width, resourceType: 'image' }) : '');
+        return {
+          type: 'video',
+          url: optimizeCloudinaryUrl(cover.safeUrl, { width: Math.min(width, 720), resourceType: 'video' }),
+          poster
+        };
+      }
+      return {
+        type: 'image',
+        url: optimizeCloudinaryUrl(cover.safeUrl, { width, resourceType: 'image' }),
+        poster: ''
+      };
+    }
+  }
+
+  const singleUrl = sanitizeSafeUrl(product.image) || sanitizeSafeUrl(product.imageUrl);
+  if (singleUrl) {
+    if (isVideoUrl(singleUrl)) {
+      return {
+        type: 'video',
+        url: optimizeCloudinaryUrl(singleUrl, { width: Math.min(width, 720), resourceType: 'video' }),
+        poster: getVideoPosterUrl(singleUrl, width)
+      };
+    }
+    return {
+      type: 'image',
+      url: optimizeCloudinaryUrl(singleUrl, { width, resourceType: 'image' }),
+      poster: ''
+    };
+  }
+
+  return { type: 'image', url: defaultPhoto, poster: '' };
+};
+
+/**
+ * Returns an optimized still thumbnail URL for <img> tags while respecting #1 Cover selection:
+ * if Cover #1 is a Cloudinary video, derives its fast WebP poster frame first.
  */
 export const getSafeImageUrl = (product, indexOrOptions = 0) => {
   const options =
@@ -171,19 +228,23 @@ export const getSafeImageUrl = (product, indexOrOptions = 0) => {
       })
       .filter(Boolean);
 
-    // If indexed entry exists and is a photo, serve it
     const requested = normalized[options.index];
-    if (requested && !requested.isVid) {
-      return formatOut(requested.safeUrl);
+    if (requested) {
+      if (!requested.isVid) {
+        return formatOut(requested.safeUrl);
+      }
+      // If #1 Cover is a video, prefer its WebP poster frame so Cover #1 selection is respected
+      const videoPoster = getVideoPosterUrl(requested.safeUrl, options.width);
+      if (videoPoster) {
+        return videoPoster;
+      }
     }
 
-    // Otherwise prefer the first photo in the product gallery
     const firstPhoto = normalized.find((m) => !m.isVid);
     if (firstPhoto) {
       return formatOut(firstPhoto.safeUrl);
     }
 
-    // Video-only product: use video WebP poster frame
     if (normalized[0]) {
       return formatOut(normalized[0].safeUrl);
     }

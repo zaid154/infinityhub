@@ -31,6 +31,7 @@ const {
   normalizePublicId
 } = await import('../utils/cloudinaryMedia.js');
 const {
+  getPrimaryCoverMedia,
   getSafeImageUrl,
   getVideoPosterUrl,
   optimizeCloudinaryUrl
@@ -119,7 +120,7 @@ test('Cloudinary URL & public_id extractors reject traversal and non-Cloudinary 
   assert.equal(normalizePublicId('../../etc/passwd'), '');
 });
 
-test('Client imageHelper optimizes raw Cloudinary URLs, derives WebP video posters, and skips video on card imgs', () => {
+test('Client imageHelper optimizes raw Cloudinary URLs, derives WebP video posters, and respects #1 Cover video selection', () => {
   const rawImg = 'https://res.cloudinary.com/uvxhwkuo/image/upload/v1796119451/technova-hardware/catalog/seed-ram.webp';
   const cardImg = optimizeCloudinaryUrl(rawImg, { width: 600, resourceType: 'image' });
   assert.equal(
@@ -136,20 +137,28 @@ test('Client imageHelper optimizes raw Cloudinary URLs, derives WebP video poste
     'https://res.cloudinary.com/uvxhwkuo/video/upload/so_0,f_webp,q_auto,w_800,c_limit/v1796119999/technova-hardware/demo-clip.webp'
   );
 
-  // If images[0] is a video and images[1] is a photo, card <img> must use the photo
+  // When Position #1 is a video, getPrimaryCoverMedia returns the cover video (with WebP poster),
+  // and getSafeImageUrl returns the Cover #1 WebP poster frame instead of overriding with #2
   const mixedProduct = {
     images: [
       { url: rawVid, public_id: 'technova-hardware/demo-clip', resource_type: 'video' },
       { url: rawImg, public_id: 'technova-hardware/catalog/seed-ram', resource_type: 'image' }
     ]
   };
-  assert.equal(getSafeImageUrl(mixedProduct, { width: 600 }), cardImg);
+  const coverMedia = getPrimaryCoverMedia(mixedProduct, { width: 600 });
+  assert.equal(coverMedia.type, 'video');
+  assert.equal(coverMedia.poster, getVideoPosterUrl(rawVid, 600));
+  assert.equal(getSafeImageUrl(mixedProduct, { width: 600 }), getVideoPosterUrl(rawVid, 600));
 
-  // Video-only product derives fast WebP video poster instead of feeding .mp4 into <img>
-  const videoOnlyProduct = {
-    images: [{ url: rawVid, public_id: 'technova-hardware/demo-clip', resource_type: 'video' }]
+  // When Position #1 is a photo, getPrimaryCoverMedia returns optimized photo
+  const photoFirstProduct = {
+    images: [
+      { url: rawImg, public_id: 'technova-hardware/catalog/seed-ram', resource_type: 'image' },
+      { url: rawVid, public_id: 'technova-hardware/demo-clip', resource_type: 'video' }
+    ]
   };
-  assert.equal(getSafeImageUrl(videoOnlyProduct, { width: 600 }), getVideoPosterUrl(rawVid, 600));
+  assert.equal(getPrimaryCoverMedia(photoFirstProduct, { width: 600 }).type, 'image');
+  assert.equal(getPrimaryCoverMedia(photoFirstProduct, { width: 600 }).url, cardImg);
 });
 
 test('Upload endpoint converts images to WebP incoming transform & /signature enforces Admin RBAC', async () => {

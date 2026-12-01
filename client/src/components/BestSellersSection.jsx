@@ -4,7 +4,7 @@ import { ShieldCheck, ShoppingBag, Repeat, Check } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { AppleSpotlightCard } from '../animations';
 import { cachedGet } from '../services/api';
-import { getSafeImageUrl } from '../utils/imageHelper';
+import ProductCoverMedia from './ProductCoverMedia';
 import toast from 'react-hot-toast';
 
 export default function BestSellersSection({ onOpenRFQ }) {
@@ -153,8 +153,8 @@ export default function BestSellersSection({ onOpenRFQ }) {
                         In Cart ({inCartQty})
                       </span>
                     )}
-                    <img
-                      src={getSafeImageUrl(item)}
+                    <ProductCoverMedia
+                      product={item}
                       alt={item.title}
                       loading="lazy"
                       className="w-full h-full object-contain group-hover:scale-105 transition-all duration-500 filter drop-shadow-[0_10px_12px_rgba(0,0,0,0.12)]"

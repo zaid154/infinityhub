@@ -21,7 +21,8 @@ import {
 import api from '../services/api';
 import { useCart } from '../context/CartContext';
 import { APPLE_EASE } from '../animations';
-import { getGalleryMedia, getSafeImageUrl } from '../utils/imageHelper';
+import { getGalleryMedia } from '../utils/imageHelper';
+import ProductCoverMedia from '../components/ProductCoverMedia';
 import toast from 'react-hot-toast';
 
 export default function ProductDetail() {
@@ -645,9 +646,9 @@ export default function ProductDetail() {
               >
                 <div>
                   <Link to={`/products/${item.slug}`} className="block">
-                    <div className="h-36 bg-white rounded-xl p-3 mb-3 flex items-center justify-center border border-gray-100 overflow-hidden">
-                      <img
-                        src={getSafeImageUrl(item)}
+                    <div className="relative h-36 bg-white rounded-xl p-3 mb-3 flex items-center justify-center border border-gray-100 overflow-hidden">
+                      <ProductCoverMedia
+                        product={item}
                         alt={item.title}
                         className="h-full object-contain group-hover:scale-105 transition duration-500"
                       />

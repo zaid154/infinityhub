@@ -27,7 +27,7 @@ import ThemeSelect from '../components/ThemeSelect';
 import api from '../services/api';
 import { useCart } from '../context/CartContext';
 import toast from 'react-hot-toast';
-import { getSafeImageUrl } from '../utils/imageHelper';
+import ProductCoverMedia from '../components/ProductCoverMedia';
 import { useCompany } from '../context/SettingsContext';
 import { AnimatedAccordion } from '../animations';
 
@@ -650,9 +650,9 @@ export default function RentalPlans() {
                     </div>
 
                     <Link to={`/products/${p.slug}`} className="block">
-                      <div className="h-32 rounded-xl bg-[#FAF7F2] flex items-center justify-center p-2.5 mb-2.5 border border-[#D4A24C]/20 cursor-pointer overflow-hidden">
-                        <img
-                          src={getSafeImageUrl(p)}
+                      <div className="relative h-32 rounded-xl bg-[#FAF7F2] flex items-center justify-center p-2.5 mb-2.5 border border-[#D4A24C]/20 cursor-pointer overflow-hidden">
+                        <ProductCoverMedia
+                          product={p}
                           alt={p.title}
                           className="h-full object-contain group-hover:scale-105 transition duration-500 filter drop-shadow-sm"
                         />

@@ -17,8 +17,8 @@ import {
 import api, { cachedGet } from '../services/api';
 import { useCart } from '../context/CartContext';
 import { AppleSpotlightCard, APPLE_SPRING } from '../animations';
-import { getSafeImageUrl } from '../utils/imageHelper';
 import ThemeSelect from '../components/ThemeSelect';
+import ProductCoverMedia from '../components/ProductCoverMedia';
 
 export default function Products() {
   const {
@@ -607,9 +607,10 @@ export default function Products() {
                           {/* Pedestal surface shadow */}
                           <div className="absolute bottom-1.5 w-24 h-2.5 bg-black/10 rounded-full blur-xs pointer-events-none" />
 
-                          <img
-                            src={getSafeImageUrl(p)}
+                          <ProductCoverMedia
+                            product={p}
                             alt={p.title}
+                            loading="lazy"
                             className="relative z-10 max-h-28 sm:max-h-30 max-w-[82%] object-contain group-hover:scale-105 transition-transform duration-300 ease-out filter drop-shadow-[0_6px_10px_rgba(0,0,0,0.12)]"
                           />
                         </div>
