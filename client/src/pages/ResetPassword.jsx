@@ -75,21 +75,12 @@ export default function ResetPassword() {
   };
 
   return (
-    <AuthShell
-      pageTitle={`Reset Password | ${brandName}`}
-      sideLabel="Account Security"
-      sideHeading="Set a New Password."
-      sideDescription="Choose a strong password you don't use elsewhere to protect your orders and account."
-      sideBullets={[
-        'Instant Password Update',
-        'Protected Corporate Sessions'
-      ]}
-    >
+    <AuthShell pageTitle={`Reset Password | ${brandName}`} maxWidthClass="max-w-xl" showBackToLogin={!success}>
       <div>
-        <h1 className="text-2xl font-bold font-serif text-[#0D3B2A] tracking-tight">
+        <h1 className="text-xl sm:text-2xl font-bold font-serif text-[#0D3B2A] tracking-tight">
           Create New Password
         </h1>
-        <p className="text-xs text-[#5A6B63] mt-1 leading-relaxed">
+        <p className="text-xs text-[#5A6B63] mt-0.5">
           {resetEmail
             ? `Set a new password for ${resetEmail}.`
             : `Set a new password for your ${brandName} account.`}
@@ -97,11 +88,11 @@ export default function ResetPassword() {
       </div>
 
       {success ? (
-        <div className="space-y-4 py-2">
-          <div className="w-14 h-14 rounded-full bg-[#FAF7F2] text-[#0D3B2A] flex items-center justify-center border border-[#D4A24C]/50">
-            <CheckCircle2 className="w-7 h-7 text-[#D4A24C]" />
+        <div className="space-y-3 py-2">
+          <div className="w-12 h-12 rounded-full bg-[#FAF7F2] text-[#0D3B2A] flex items-center justify-center border border-[#D4A24C]/50">
+            <CheckCircle2 className="w-6 h-6 text-[#D4A24C]" />
           </div>
-          <div className="space-y-1">
+          <div>
             <h2 className="text-lg font-bold font-serif text-[#0D3B2A]">Password Updated</h2>
             <p className="text-xs text-[#5A6B63]">Redirecting you to sign in...</p>
           </div>
@@ -115,59 +106,55 @@ export default function ResetPassword() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-          <div>
-            <label className="block font-semibold text-[#0D3B2A] mb-1">New Password *</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={6}
-                placeholder="At least 6 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-10 min-h-11 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0D3B2A] p-1 cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-[#0D3B2A] mb-1">New Password *</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="At least 6 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-9 pr-9 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0D3B2A] p-1 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block font-semibold text-[#0D3B2A] mb-1">Confirm Password *</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={6}
-                placeholder="Re-enter new password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full pl-10 pr-10 min-h-11 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
-              />
+            <div>
+              <label className="block font-semibold text-[#0D3B2A] mb-1">Confirm Password *</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Re-enter password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full pl-9 pr-3 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
+                />
+              </div>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-11 py-3 rounded-xl bg-[#0D3B2A] hover:bg-[#153423] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition active:scale-98 disabled:opacity-50 cursor-pointer border border-[#D4A24C]/40 group"
+            className="w-full min-h-10.5 py-3 rounded-xl bg-[#0D3B2A] hover:bg-[#153423] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition active:scale-98 disabled:opacity-50 cursor-pointer border border-[#D4A24C]/40 group"
           >
             <span>{submitting ? 'Updating...' : 'Save New Password'}</span>
             <ArrowRight className="w-4 h-4 text-[#D4A24C] group-hover:translate-x-1 transition-transform" />
           </button>
-
-          <div className="pt-2 border-t border-slate-100 text-center">
-            <Link to="/login" className="text-[#8A5E12] font-bold hover:text-[#0D3B2A] hover:underline transition">
-              Back to Sign In
-            </Link>
-          </div>
         </form>
       )}
     </AuthShell>

@@ -446,17 +446,6 @@ export default function Signup() {
                 </button>
               </form>
 
-              {/* Direct Email Verification Note */}
-              <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#D4A24C]/30 text-xs space-y-1">
-                <div className="font-bold flex items-center gap-1.5 text-[#0D3B2A]">
-                  <Mail className="w-3.5 h-3.5 text-[#D4A24C]" />
-                  <span>Prefer verifying directly from email?</span>
-                </div>
-                <p className="text-[11px] text-[#5A6B63] leading-relaxed">
-                  You can also open the verification button inside the email we sent you to activate your account immediately.
-                </p>
-              </div>
-
               {/* Resend Cooldown Actions */}
               <div className="flex items-center justify-between pt-1 text-xs">
                 <span className="text-[#5A6B63]">Didn't receive the code?</span>
