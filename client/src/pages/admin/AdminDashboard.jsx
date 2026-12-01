@@ -175,19 +175,19 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <div className="flex items-center gap-2 font-medium text-slate-600">
-              <span className="inline-flex items-center gap-1">
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-1.5 font-medium text-slate-600 min-w-0">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Sale: <strong className="text-slate-900 font-mono">{stats?.totalSaleStock ?? (stats?.totalProducts || 0)}</strong>
               </span>
               <span className="text-slate-300">•</span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                 Rental: <strong className="text-slate-900 font-mono">{stats?.totalRentalStock ?? 0}</strong>
               </span>
             </div>
-            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 font-mono">
+            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 font-mono whitespace-nowrap shrink-0">
               Ready
             </span>
           </div>
@@ -214,9 +214,9 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 truncate">High-value enterprise leads</span>
-            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 font-mono">
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 truncate">Enterprise leads</span>
+            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 font-mono whitespace-nowrap shrink-0">
               Action Req.
             </span>
           </div>
@@ -243,9 +243,9 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 truncate">Active client deployments</span>
-            <span className="text-[10px] font-bold text-[#0D3B2A] bg-[#FAF7F2] px-2 py-0.5 rounded-md border border-[#D4A24C]/40 font-mono">
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 truncate">Client deployments</span>
+            <span className="text-[10px] font-bold text-[#0D3B2A] bg-[#FAF7F2] px-2 py-0.5 rounded-md border border-[#D4A24C]/40 font-mono whitespace-nowrap shrink-0">
               100% On-Time
             </span>
           </div>
@@ -271,9 +271,9 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 truncate">Invoiced POs & monthly leases</span>
-            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 font-mono">
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 truncate">POs & lease billings</span>
+            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 font-mono whitespace-nowrap shrink-0">
               18% GST
             </span>
           </div>

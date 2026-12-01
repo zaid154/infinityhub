@@ -147,7 +147,8 @@ export default function InvoiceModal({ order, onClose }) {
               className="min-h-11 sm:min-h-9 px-3.5 sm:px-4 py-2 sm:py-1.5 rounded-full bg-[#D4A24C] hover:bg-[#c5943b] text-[#072117] font-bold text-xs flex items-center gap-1.5 transition shadow-sm cursor-pointer active:scale-95"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Print / PDF</span>
+              <span className="sm:hidden">Print</span>
+              <span className="hidden sm:inline">Print / PDF</span>
             </button>
             <button
               onClick={onClose}

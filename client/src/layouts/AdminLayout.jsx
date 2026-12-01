@@ -80,21 +80,16 @@ export default function AdminLayout() {
           sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
-        <div className="p-4 border-b border-[#FAF7F2]/10 flex items-center justify-between">
+        <div className="h-16 px-4 border-b border-[#FAF7F2]/10 flex items-center justify-between shrink-0">
           <BrandLogo theme="dark" size="sm" showSubtitle={false} />
-          <div className="flex items-center gap-1">
-            <Link to="/" target="_blank" title="View Public Site" className="p-2 text-[#90b09a] hover:text-[#FAF7F2] transition">
-              <ExternalLink className="w-4 h-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="lg:hidden min-h-10 min-w-10 flex items-center justify-center p-2 text-[#90b09a] hover:text-white rounded-lg cursor-pointer"
-              aria-label="Close sidebar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden min-h-10 min-w-10 flex items-center justify-center p-2 text-[#90b09a] hover:text-white rounded-lg cursor-pointer"
+            aria-label="Close sidebar"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto text-xs font-semibold">
@@ -165,10 +160,13 @@ export default function AdminLayout() {
             <Link
               to="/products"
               target="_blank"
-              className="min-h-10 px-3.5 sm:px-4 py-1.5 rounded-full border border-[#D4A24C]/40 text-[#0D3B2A] hover:bg-[#D4A24C]/10 font-bold flex items-center gap-1.5 transition"
+              rel="noopener noreferrer"
+              aria-label="Open live public storefront"
+              className="min-h-10 px-3.5 sm:px-4 py-1.5 rounded-full bg-[#FAF7F2] border border-[#D4A24C]/45 text-[#0D3B2A] hover:bg-[#D4A24C]/15 font-bold flex items-center gap-1.5 transition shadow-xs whitespace-nowrap"
             >
-              <span className="hidden xs:inline">View Catalog</span>
-              <ExternalLink className="w-3.5 h-3.5 text-[#8A5E12]" />
+              <span className="sm:hidden">Storefront</span>
+              <span className="hidden sm:inline">View Storefront</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#8A5E12] shrink-0" />
             </Link>
           </div>
         </header>
