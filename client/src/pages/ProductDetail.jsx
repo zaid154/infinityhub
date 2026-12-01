@@ -14,7 +14,9 @@ import {
   Plus,
   Repeat,
   CheckCircle2,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Play,
+  Image as ImageIcon
 } from 'lucide-react';
 import api from '../services/api';
 import { useCart } from '../context/CartContext';
@@ -169,10 +171,10 @@ export default function ProductDetail() {
                       />
                     )}
                     <div className="absolute inset-0 bg-black/25" />
-                    <div className="relative z-10 w-6 h-6 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center text-[10px] font-bold shadow-md pl-0.5">
-                      ▶
+                    <div className="relative z-10 w-6 h-6 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center shadow-md pl-0.5">
+                      <Play className="w-3 h-3 fill-current" />
                     </div>
-                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 z-10 bg-black/80 text-[#FAF7F2] text-[7px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded-full">
+                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 z-10 bg-[#0D3B2A]/90 text-[#FAF7F2] border border-[#D4A24C]/40 text-[7px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded-full">
                       Video
                     </span>
                   </div>
@@ -196,15 +198,19 @@ export default function ProductDetail() {
             }`}
           >
             {/* Top-Right Media Count Pill: Video/Photo 1/2 */}
-            <div className="absolute top-3.5 right-3.5 bg-black/75 backdrop-blur text-white text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full z-20 shadow-sm flex items-center gap-1.5 border border-white/10">
+            <div className="absolute top-3.5 right-3.5 bg-[#0D3B2A]/90 backdrop-blur-md text-[#FAF7F2] text-[10px] font-mono font-bold px-3 py-1 rounded-full z-20 shadow-md flex items-center gap-1.5 border border-[#D4A24C]/45">
               {currentMedia?.type === 'video' ? (
-                <span className="text-[#D4A24C] font-sans font-bold flex items-center gap-1">
-                  <span>▶</span> Video
+                <span className="text-[#D4A24C] font-sans font-bold flex items-center gap-1.5">
+                  <Play className="w-3 h-3 fill-[#D4A24C] text-[#D4A24C]" />
+                  <span>Video</span>
                 </span>
               ) : (
-                <span>Photo</span>
+                <span className="font-sans font-bold flex items-center gap-1.5 text-[#FAF7F2]">
+                  <ImageIcon className="w-3 h-3 text-[#D4A24C]" />
+                  <span>Photo</span>
+                </span>
               )}
-              <span>•</span>
+              <span className="text-[#D4A24C]/70">•</span>
               <span>{selectedImage + 1}/{galleryMedia.length}</span>
             </div>
 

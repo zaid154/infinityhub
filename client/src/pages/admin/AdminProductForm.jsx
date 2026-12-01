@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Film,
+  Play,
   Plus,
   RotateCcw
 } from 'lucide-react';
@@ -1116,8 +1117,8 @@ export default function AdminProductForm() {
                               playsInline
                             />
                             <div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
-                              <div className="w-8 h-8 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center font-bold text-xs shadow-md">
-                                ▶
+                              <div className="w-8 h-8 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center shadow-md pl-0.5">
+                                <Play className="w-3.5 h-3.5 fill-current" />
                               </div>
                             </div>
                           </div>
