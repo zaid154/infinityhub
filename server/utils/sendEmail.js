@@ -37,17 +37,17 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
     : 'Password Reset Verification';
 
   const actionDescription = isRegister
-    ? `Use the 6-digit verification code below to activate your enterprise procurement desk for <strong>${brandName}</strong>.`
-    : `Use the 6-digit verification code below to securely reset the password for your <strong>${brandName}</strong> account.`;
+    ? `Use the verification code below to activate your account for <strong>${brandName}</strong>.`
+    : `Use the verification code below to reset the password for your <strong>${brandName}</strong> account.`;
 
   const buttonText = isRegister
-    ? 'Verify Account in 1-Click →'
-    : 'Reset Password in 1-Click →';
+    ? 'Verify Email Address →'
+    : 'Reset Password →';
 
   // Format OTP digits with visible spacing
   const formattedOtp = safeOtpText.split('').map(escapeHtml).join('&nbsp;&nbsp;');
 
-  const text = `${headerTitle}\n\nHello ${name},\n\nYour 6-digit verification code is: ${safeOtpText}\n\nThis code will expire in 10 minutes.\n\nAlternatively, verify immediately using your 1-Click Magic Link:\n${magicLink}\n\nSupport: ${rawPhone} | ${rawSupportEmail}\n${rawBrand} • ${rawTagline}`;
+  const text = `${headerTitle}\n\nHello ${name},\n\nYour verification code is: ${safeOtpText}\n\nThis code will expire in 10 minutes.\n\nAlternatively, open this link to verify directly:\n${magicLink}\n\nSupport: ${rawPhone} | ${rawSupportEmail}\n${rawBrand} • ${rawTagline}`;
 
   const html = `
     <!DOCTYPE html>
@@ -83,10 +83,10 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
               ${actionDescription}
             </p>
 
-            <!-- 6-DIGIT OTP BOX -->
+            <!-- OTP BOX -->
             <div style="background: #FAF7F2; border: 2px dashed rgba(212, 162, 76, 0.6); border-radius: 12px; padding: 22px 16px; text-align: center; margin-bottom: 24px;">
               <div style="color: #8A5E12; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">
-                Your 6-Digit Verification Code
+                Your Verification Code
               </div>
               <div style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; color: #0D3B2A; letter-spacing: 6px; user-select: all;">
                 ${formattedOtp}
@@ -97,10 +97,10 @@ export const sendOtpEmail = async (email, otp, type = 'register', magicLink = ''
             </div>
 
             ${safeMagicHref ? `
-            <!-- 1-CLICK MAGIC LINK BUTTON -->
+            <!-- DIRECT LINK BUTTON -->
             <div style="text-align: center; margin: 28px 0 20px 0;">
               <div style="color: #718096; font-size: 11.5px; margin-bottom: 12px;">
-                — OR VERIFY IN ONE CLICK —
+                — OR VERIFY DIRECTLY —
               </div>
               <a href="${safeMagicHref}" style="background-color: #0D3B2A; color: #FAF7F2; padding: 14px 34px; text-decoration: none; border-radius: 9999px; font-weight: bold; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; display: inline-block; border: 1px solid rgba(212, 162, 76, 0.5); box-shadow: 0 4px 10px rgba(13, 59, 42, 0.15);">
                 ${buttonText}

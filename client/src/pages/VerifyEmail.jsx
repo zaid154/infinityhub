@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { CheckCircle2, XCircle, Loader2, ArrowRight, Sparkles } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2, ArrowRight, ShieldCheck } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/SettingsContext';
@@ -34,14 +34,14 @@ export default function VerifyEmail() {
 
         if (res.success) {
           setStatus('success');
-          setMessage(res.message || 'Corporate account verified successfully via 1-Click Magic Link!');
+          setMessage(res.message || 'Your email address has been verified successfully.');
           // Auto redirect to dashboard after 2.5s
           setTimeout(() => {
             if (isMounted) navigate('/dashboard');
           }, 2500);
         } else {
           setStatus('error');
-          setMessage(res.message || 'Magic Link is invalid or has expired. Please request a new code.');
+          setMessage(res.message || 'This verification link is invalid or has expired. Please request a new code.');
         }
         return;
       }
@@ -81,14 +81,17 @@ export default function VerifyEmail() {
   }, [routeToken, searchParams, magicVerify, navigate]);
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 bg-[#FAF7F2]">
+    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 relative overflow-hidden bg-[#FAF7F2]">
       <Helmet>
         <title>Verify Email | {brandName}</title>
       </Helmet>
 
-      <div className="bg-white p-8 sm:p-10 rounded-3xl border border-[#D4A24C]/35 shadow-2xl max-w-md w-full text-center space-y-5">
+      <div className="hidden md:block absolute top-0 right-1/4 w-[420px] h-[420px] bg-[#D4A24C]/8 rounded-full blur-3xl pointer-events-none" />
+      <div className="hidden md:block absolute bottom-0 left-1/4 w-[420px] h-[420px] bg-[#0D3B2A]/8 rounded-full blur-3xl pointer-events-none" />
+
+      <div className="bg-white p-8 sm:p-10 rounded-3xl border border-[#D4A24C]/35 shadow-2xl max-w-md w-full text-center space-y-5 relative z-10">
         <div className="flex justify-center mb-1">
-          <BrandLogo theme="light" size="md" />
+          <BrandLogo theme="light" size="md" showSubtitle={false} />
         </div>
 
         {status === 'verifying' && (
@@ -96,10 +99,10 @@ export default function VerifyEmail() {
             <Loader2 className="w-12 h-12 text-[#D4A24C] animate-spin mx-auto" />
             <div className="space-y-1">
               <h2 className="text-xl font-bold font-serif text-[#0D3B2A]">
-                {isMagicLink ? 'Authenticating Magic Link...' : 'Verifying Email Address...'}
+                Verifying Your Email...
               </h2>
               <p className="text-xs text-[#5A6B63]">
-                Please wait while we validate your credentials and activate your session.
+                Please wait while we confirm your email and activate your session.
               </p>
             </div>
           </div>
@@ -107,14 +110,14 @@ export default function VerifyEmail() {
 
         {status === 'success' && (
           <div className="space-y-4 py-2">
-            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-              <CheckCircle2 className="w-8 h-8" />
+            <div className="w-16 h-16 rounded-full bg-[#FAF7F2] text-[#0D3B2A] flex items-center justify-center mx-auto border border-[#D4A24C]/50">
+              <CheckCircle2 className="w-8 h-8 text-[#D4A24C]" />
             </div>
 
             {isMagicLink && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D3B2A]/8 text-[#0D3B2A] text-[10.5px] font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-[#D4A24C]" />
-                <span>1-Click Magic Link Verified</span>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF7F2] border border-[#D4A24C]/35 text-[#0D3B2A] text-[10.5px] font-semibold">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#D4A24C]" />
+                <span>Email Verified</span>
               </div>
             )}
 

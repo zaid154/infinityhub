@@ -132,7 +132,7 @@ export const AuthProvider = ({ children }) => {
         return { success: true, ...res.data };
       }
     } catch (err) {
-      const message = err.response?.data?.message || err.response?.data?.error || 'Magic link verification failed.';
+      const message = err.response?.data?.message || err.response?.data?.error || 'Verification link is invalid or expired.';
       return { success: false, message };
     }
   };

@@ -17,8 +17,7 @@ import {
   Check,
   Briefcase,
   Users,
-  KeyRound,
-  Sparkles
+  KeyRound
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCompany } from '../context/SettingsContext';
@@ -206,7 +205,7 @@ export default function Signup() {
     if (e) e.preventDefault();
     const otpCode = otp.join('');
     if (otpCode.length !== 6) {
-      setOtpError('Please enter the complete 6-digit verification code.');
+      setOtpError('Please enter the complete verification code.');
       return;
     }
 
@@ -350,29 +349,25 @@ export default function Signup() {
             <div className="w-full space-y-5">
               {/* Header */}
               <div>
-                <div className="mb-3">
+                <div className="mb-4">
                   <BrandLogo theme="light" size="md" showSubtitle={false} />
                 </div>
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-semibold uppercase tracking-wider mb-2">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Dual-Engine OTP & Magic Link</span>
-                </div>
                 <h1 className="text-2xl sm:text-[26px] font-bold font-serif text-[#0D3B2A] tracking-tight">
-                  Verify Corporate Email
+                  Verify Your Email
                 </h1>
                 <p className="text-xs text-[#5A6B63] mt-1 leading-relaxed">
-                  Enter the 6-digit code dispatched to your work email to activate your corporate account.
+                  Enter the verification code sent to your email address to activate your account.
                 </p>
               </div>
 
-              {/* Recipient Corporate Address Badge */}
+              {/* Recipient Address Badge */}
               <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#D4A24C]/35 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-white border border-[#D4A24C]/30 flex items-center justify-center text-[#8A5E12] shadow-2xs shrink-0">
                     <Mail className="w-4 h-4 text-[#D4A24C]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10px] text-[#5A6B63] uppercase tracking-wider font-semibold">Code Dispatched To</div>
+                    <div className="text-[10px] text-[#5A6B63] uppercase tracking-wider font-semibold">Code Sent To</div>
                     <div className="text-xs sm:text-sm font-bold text-[#0D3B2A] font-mono truncate">{registeredEmail || formData.email}</div>
                   </div>
                 </div>
@@ -390,13 +385,13 @@ export default function Signup() {
                 </button>
               </div>
 
-              {/* 6-Digit OTP Form */}
+              {/* Verification Form */}
               <form onSubmit={handleVerifyOtp} className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-semibold text-[#0D3B2A] flex items-center gap-1.5">
                       <KeyRound className="w-3.5 h-3.5 text-[#D4A24C]" />
-                      <span>Enter 6-Digit Code</span>
+                      <span>Verification Code</span>
                     </label>
                     <span className="text-[10.5px] text-[#5A6B63] font-mono">Valid 10 mins</span>
                   </div>
@@ -451,14 +446,14 @@ export default function Signup() {
                 </button>
               </form>
 
-              {/* 1-Click Magic Link Feature Card */}
-              <div className="p-3.5 rounded-2xl bg-[#0D3B2A]/5 border border-[#D4A24C]/30 text-xs space-y-1">
+              {/* Direct Email Verification Note */}
+              <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#D4A24C]/30 text-xs space-y-1">
                 <div className="font-bold flex items-center gap-1.5 text-[#0D3B2A]">
-                  <Sparkles className="w-3.5 h-3.5 text-[#D4A24C]" />
-                  <span>1-Click Magic Link Dispatched</span>
+                  <Mail className="w-3.5 h-3.5 text-[#D4A24C]" />
+                  <span>Prefer verifying directly from email?</span>
                 </div>
                 <p className="text-[11px] text-[#5A6B63] leading-relaxed">
-                  Don't want to type the code? Simply tap the <strong>Verify Account in 1-Click</strong> button inside the email we just sent to activate instantly.
+                  You can also open the verification button inside the email we sent you to activate your account immediately.
                 </p>
               </div>
 
@@ -477,7 +472,7 @@ export default function Signup() {
                       ? 'Sending...'
                       : resendCooldown > 0
                       ? `Resend in ${resendCooldown}s`
-                      : 'Resend 6-Digit Code'}
+                      : 'Resend Code'}
                   </span>
                 </button>
               </div>

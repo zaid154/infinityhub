@@ -223,7 +223,7 @@ export const verifyRegisterOtp = async (req, res, next) => {
     if (typeof email !== 'string' || (typeof otp !== 'string' && typeof otp !== 'number')) {
       return res.status(400).json({
         success: false,
-        message: 'Work email and 6-digit verification code are required.'
+        message: 'Email and verification code are required.'
       });
     }
 
@@ -232,7 +232,7 @@ export const verifyRegisterOtp = async (req, res, next) => {
     if (!normalizedEmail || !/^\d{6}$/.test(otpStr)) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide a valid work email and 6-digit verification code.'
+        message: 'Please provide a valid email and verification code.'
       });
     }
 
@@ -366,7 +366,7 @@ export const magicVerify = async (req, res, next) => {
       return res.status(200).json({
         success: true,
         type: 'register',
-        message: 'Account verified via 1-Click Magic Link!',
+        message: 'Account verified successfully!',
         token: jwtToken,
         user: {
           id: user._id,

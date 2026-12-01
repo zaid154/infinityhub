@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { Lock, ArrowRight, Eye, EyeOff, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Lock, ArrowRight, Eye, EyeOff, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import BrandLogo from '../components/BrandLogo';
@@ -76,21 +76,24 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 bg-[#FAF7F2]">
+    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 relative overflow-hidden bg-[#FAF7F2]">
       <Helmet>
         <title>Reset Password | {brandName}</title>
       </Helmet>
 
-      <div className="bg-white p-8 sm:p-10 rounded-3xl border border-[#D4A24C]/35 shadow-2xl max-w-md w-full space-y-6">
+      <div className="hidden md:block absolute top-0 right-1/4 w-[420px] h-[420px] bg-[#D4A24C]/8 rounded-full blur-3xl pointer-events-none" />
+      <div className="hidden md:block absolute bottom-0 left-1/4 w-[420px] h-[420px] bg-[#0D3B2A]/8 rounded-full blur-3xl pointer-events-none" />
+
+      <div className="bg-white p-8 sm:p-10 rounded-3xl border border-[#D4A24C]/35 shadow-2xl max-w-md w-full space-y-6 relative z-10">
         <div className="text-center space-y-3">
           <div className="flex justify-center mb-1">
-            <BrandLogo theme="light" size="md" />
+            <BrandLogo theme="light" size="md" showSubtitle={false} />
           </div>
 
           {resetEmail && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0D3B2A]/8 text-[#0D3B2A] text-[10.5px] font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#D4A24C]" />
-              <span>1-Click Authenticated Session</span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF7F2] border border-[#D4A24C]/35 text-[#0D3B2A] text-[10.5px] font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#D4A24C]" />
+              <span>Email Link Verified</span>
             </div>
           )}
 
@@ -99,15 +102,15 @@ export default function ResetPassword() {
           </h1>
           <p className="text-xs text-[#5A6B63] leading-relaxed">
             {resetEmail
-              ? `Enter your new secure password for ${resetEmail}.`
-              : `Set a new secure password for your ${brandName} corporate account.`}
+              ? `Enter a new password for ${resetEmail}.`
+              : `Set a new password for your ${brandName} account.`}
           </p>
         </div>
 
         {success ? (
           <div className="text-center space-y-4 py-4">
-            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-              <CheckCircle2 className="w-8 h-8" />
+            <div className="w-16 h-16 rounded-full bg-[#FAF7F2] text-[#0D3B2A] flex items-center justify-center mx-auto border border-[#D4A24C]/50">
+              <CheckCircle2 className="w-8 h-8 text-[#D4A24C]" />
             </div>
             <div className="space-y-1">
               <h2 className="text-lg font-bold font-serif text-[#0D3B2A]">Password Reset Successful!</h2>
