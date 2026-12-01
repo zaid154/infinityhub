@@ -189,9 +189,9 @@ export default function ProductDetail() {
 
           {/* Main Large Image / Cinema Video Stage Container */}
           <div
-            className={`flex-1 w-full rounded-[24px] sm:rounded-[28px] flex items-center justify-center relative overflow-hidden transition-colors ${
+            className={`w-full sm:flex-1 rounded-[24px] sm:rounded-[28px] flex items-center justify-center relative overflow-hidden transition-colors shrink-0 ${
               currentMedia?.type === 'video'
-                ? 'h-[300px] sm:h-[380px] lg:h-[420px] bg-[#071D14] p-0 border border-[#D4A24C]/30 shadow-lg'
+                ? 'h-[280px] sm:h-[380px] lg:h-[420px] bg-[#071D14] p-0 border border-[#D4A24C]/30 shadow-lg'
                 : 'h-[260px] sm:h-[380px] lg:h-[410px] bg-[#F4EFE6] p-4 sm:p-6 border border-[#D4A24C]/25 shadow-inner'
             }`}
           >
