@@ -74,9 +74,9 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* Sidebar: Responsive Off-Canvas Drawer on <lg, Static Column on lg+ */}
+      {/* Sidebar: Responsive Off-Canvas Drawer on <lg, Sticky Full-Height Column on lg+ */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#072117] text-[#90b09a] flex flex-col shrink-0 border-r border-[#D4A24C]/20 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:w-64 pb-[max(1rem,env(safe-area-inset-bottom))] ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#072117] text-[#90b09a] flex flex-col shrink-0 border-r border-[#D4A24C]/20 transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:bottom-auto lg:h-screen lg:self-start lg:translate-x-0 lg:w-64 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-0 ${
           sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
@@ -92,7 +92,7 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto text-xs font-semibold">
+        <nav className="flex-1 min-h-0 p-3 space-y-1.5 overflow-y-auto text-xs font-semibold">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -119,7 +119,7 @@ export default function AdminLayout() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#FAF7F2]/10 text-xs">
+        <div className="p-4 border-t border-[#FAF7F2]/10 text-xs shrink-0">
           <div className="flex items-center justify-between">
             <div className="truncate pr-2">
               <p className="font-bold text-[#FAF7F2] truncate">{user?.name || 'Administrator'}</p>
@@ -141,8 +141,8 @@ export default function AdminLayout() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <header className="h-16 bg-white border-b border-[#D4A24C]/20 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 shadow-sm gap-3">
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-sm border-b border-[#D4A24C]/20 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 shadow-sm gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
