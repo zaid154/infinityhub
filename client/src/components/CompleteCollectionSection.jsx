@@ -16,7 +16,7 @@ export default function CompleteCollectionSection({ onOpenRFQ }) {
   useEffect(() => {
     const fetchCollection = async () => {
       try {
-        const res = await cachedGet('/products', { params: { limit: 50 } }, 20_000);
+        const res = await cachedGet('/products', { params: { limit: 50 } }, 30_000);
         if (res.data.success && res.data.products?.length > 0) {
           setCollection(res.data.products.slice(0, 12));
         }

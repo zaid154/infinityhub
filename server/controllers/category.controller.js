@@ -41,7 +41,7 @@ export const getCategories = async (req, res, next) => {
       { ttlMs: 60_000, swrMs: 120_000 }
     );
 
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     res.status(200).json({ success: true, count: enriched.length, categories: enriched });
   } catch (error) {
     next(error);

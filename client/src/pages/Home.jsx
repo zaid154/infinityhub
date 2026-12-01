@@ -32,6 +32,7 @@ export default function Home() {
   const [isDesktop, setIsDesktop] = useState(
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false
   );
+  const [showHeroVideo, setShowHeroVideo] = useState(false);
 
   useEffect(() => {
     const handleResize = () => {
@@ -41,17 +42,21 @@ export default function Home() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Guarantee hero video playback on load when on desktop
+  // Defer ambient hero video until after initial poster & product API requests start
   useEffect(() => {
-    if (isDesktop && heroVideoRef.current) {
+    if (!isDesktop) return;
+    const timer = setTimeout(() => setShowHeroVideo(true), 1200);
+    return () => clearTimeout(timer);
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (showHeroVideo && isDesktop && heroVideoRef.current) {
       const playPromise = heroVideoRef.current.play();
       if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          console.log('Hero video autoplay notice:', err);
-        });
+        playPromise.catch(() => {});
       }
     }
-  }, [isDesktop]);
+  }, [showHeroVideo, isDesktop]);
 
   // FAQ Accordion State
   const [expandedFaq, setExpandedFaq] = useState(null);
@@ -123,26 +128,26 @@ export default function Home() {
       </Helmet>
       {/* 1. HERO SECTION - ULTRA-RESPONSIVE FULL VIEWPORT LAYOUT */}
       <section className="relative w-full min-h-[100svh] sm:h-[100dvh] sm:min-h-[640px] flex flex-col justify-center overflow-hidden bg-[#072117] text-white pt-24 pb-16 sm:py-0 px-5 sm:px-8 border-b border-[#D4A24C]/30">
-        {/* Ambient Video Background on Desktop / Lightweight Poster on Mobile (<768px) */}
-        {isDesktop ? (
+        {/* Immediate lightweight poster (37 KB), with deferred ambient video fading in after initial paint */}
+        <img
+          src="/videos/hero-ambient-poster.jpg"
+          alt={`${brandName} Enterprise Suite`}
+          fetchPriority="high"
+          className="absolute inset-0 w-full h-full object-cover object-center z-0 opacity-85 filter contrast-105 brightness-100 pointer-events-none"
+        />
+        {isDesktop && showHeroVideo && (
           <video
             ref={heroVideoRef}
             autoPlay
             loop
             muted
             playsInline
-            preload="metadata"
+            preload="auto"
             poster="/videos/hero-ambient-poster.jpg"
             className="absolute inset-0 w-full h-full object-cover object-center z-0 opacity-85 filter contrast-105 brightness-100 pointer-events-none"
           >
             <source src="/videos/hero-ambient.mp4" type="video/mp4" />
           </video>
-        ) : (
-          <img
-            src="/videos/hero-ambient-poster.jpg"
-            alt={`${brandName} Enterprise Suite`}
-            className="absolute inset-0 w-full h-full object-cover object-center z-0 opacity-85 filter contrast-105 brightness-100 pointer-events-none"
-          />
         )}
 
         {/* Ambient Video Overlay Gradient - Crisp Visibility Across All Screens */}

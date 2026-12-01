@@ -18,6 +18,9 @@ export default function EnterpriseCategoryShowcase() {
   const sliderRef = useRef(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   const scroll = (direction) => {
     if (sliderRef.current) {
@@ -27,12 +30,19 @@ export default function EnterpriseCategoryShowcase() {
   };
 
   useEffect(() => {
+    let isMounted = true;
+    const slowTimer = setTimeout(() => {
+      if (isMounted) setSlowLoading(true);
+    }, 2500);
+
     const fetchCategoriesAndProducts = async () => {
       try {
+        setFetchError(false);
         const [catRes, prodRes] = await Promise.all([
-          cachedGet('/categories', {}, 30_000),
-          cachedGet('/products', { params: { limit: 50 } }, 20_000)
+          cachedGet('/categories', {}, 60_000),
+          cachedGet('/products', { params: { limit: 50 } }, 30_000)
         ]);
+        if (!isMounted) return;
 
         const dbCategories = catRes.data?.categories || [];
         const dbProducts = prodRes.data?.products || [];
@@ -65,13 +75,22 @@ export default function EnterpriseCategoryShowcase() {
         setCategories(dynamicCats);
       } catch (err) {
         console.error('[EnterpriseCategoryShowcase] Dynamic fetch error:', err);
+        if (isMounted) setFetchError(true);
       } finally {
-        setLoading(false);
+        clearTimeout(slowTimer);
+        if (isMounted) {
+          setLoading(false);
+          setSlowLoading(false);
+        }
       }
     };
 
     fetchCategoriesAndProducts();
-  }, []);
+    return () => {
+      isMounted = false;
+      clearTimeout(slowTimer);
+    };
+  }, [retryTick]);
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -103,6 +122,27 @@ export default function EnterpriseCategoryShowcase() {
           </button>
         </div>
       </div>
+
+      {loading && slowLoading && (
+        <p className="text-center text-xs text-[#5A6B63] mb-4 animate-pulse">
+          Waking server &amp; loading live categories...
+        </p>
+      )}
+      {!loading && fetchError && categories.length === 0 && (
+        <div className="text-center py-8 bg-white rounded-2xl border border-[#D4A24C]/30 space-y-2 mb-4">
+          <p className="text-xs text-[#5A6B63]">Server is taking a moment to wake up. Please retry.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setRetryTick((t) => t + 1);
+            }}
+            className="px-4 py-1.5 rounded-full bg-[#0D3B2A] text-white text-xs font-bold cursor-pointer"
+          >
+            Retry Categories
+          </button>
+        </div>
+      )}
 
       {/* ── 6 MOORISH ARCH CATEGORY CARDS (AL-TOOBA REFERENCE STYLING) ───────── */}
       <div

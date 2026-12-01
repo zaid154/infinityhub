@@ -163,7 +163,7 @@ export const getProducts = async (req, res, next) => {
       { ttlMs: 30_000, swrMs: 90_000 }
     );
 
-    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=90');
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     res.status(200).json(payload);
   } catch (error) {
     next(error);
@@ -213,7 +213,7 @@ export const getProductBySlug = async (req, res, next) => {
     }
 
     if (!isAdmin) {
-      res.set('Cache-Control', 'public, max-age=45, stale-while-revalidate=120');
+      res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     } else {
       res.set('Cache-Control', 'private, no-store');
     }
@@ -245,7 +245,7 @@ export const getFeaturedProducts = async (req, res, next) => {
       { ttlMs: 60_000, swrMs: 120_000 }
     );
 
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     res.status(200).json({
       success: true,
       featured: data.featured,

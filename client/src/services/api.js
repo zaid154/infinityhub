@@ -11,15 +11,87 @@ const resolveApiBaseUrl = () => {
 const api = axios.create({
   baseURL: resolveApiBaseUrl(),
   withCredentials: true,
+  timeout: 28_000,
   headers: {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest'
   }
 });
 
-// Lightweight client-side in-flight coalescing & short TTL response cache
+// Lightweight client-side in-flight coalescing, sessionStorage public snapshots & TTL cache
 const responseCache = new Map();
 const inFlightRequests = new Map();
+const SESSION_SNAPSHOT_PREFIX = 'ih_pub_cache:';
+const PUBLIC_CACHEABLE_PREFIXES = ['/products', '/categories', '/settings/public'];
+
+const isPublicCacheableUrl = (url = '') => PUBLIC_CACHEABLE_PREFIXES.some((prefix) => url.startsWith(prefix));
+
+const readSessionSnapshot = (key) => {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(SESSION_SNAPSHOT_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.expiresAt !== 'number' || Date.now() >= parsed.expiresAt) {
+      window.sessionStorage.removeItem(SESSION_SNAPSHOT_PREFIX + key);
+      return null;
+    }
+    return { data: parsed.data, status: 200, cachedFromSession: true };
+  } catch {
+    return null;
+  }
+};
+
+const writeSessionSnapshot = (key, data, ttlMs) => {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage || !data) return;
+    const snapshotTtl = Math.max(ttlMs, 90_000);
+    window.sessionStorage.setItem(
+      SESSION_SNAPSHOT_PREFIX + key,
+      JSON.stringify({ data, expiresAt: Date.now() + snapshotTtl })
+    );
+  } catch {
+    // Ignore sessionStorage quota / privacy mode errors
+  }
+};
+
+const clearSessionSnapshots = (prefix = '') => {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    const targetPrefix = SESSION_SNAPSHOT_PREFIX + prefix;
+    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(targetPrefix)) {
+        window.sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
+};
+
+const isRetryableColdStartError = (err) => {
+  if (!err || err.code === 'ERR_CANCELED') return false;
+  if (!err.response) return true;
+  return [502, 503, 504].includes(err.response.status);
+};
+
+const fetchWithColdStartRetry = async (url, config, allowRetry) => {
+  const maxRetries = allowRetry ? 2 : 0;
+  let attempt = 0;
+  while (true) {
+    try {
+      return await api.get(url, config);
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableColdStartError(err)) {
+        throw err;
+      }
+      const delayMs = attempt === 0 ? 1500 : 3000;
+      attempt++;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+};
 
 const canonicalGetKey = (url, params) => {
   if (!params || typeof params !== 'object') return url;
@@ -31,6 +103,7 @@ const canonicalGetKey = (url, params) => {
 };
 
 export const invalidateClientCache = (prefix = '') => {
+  clearSessionSnapshots(prefix);
   if (!prefix) {
     responseCache.clear();
     return;
@@ -43,7 +116,8 @@ export const invalidateClientCache = (prefix = '') => {
 };
 
 /**
- * Shared singleflight + short TTL GET helper preventing duplicate concurrent API bursts.
+ * Shared singleflight + short TTL GET helper preventing duplicate concurrent API bursts
+ * and smoothly recovering when Render Free Tier wakes from idle sleep.
  */
 export const cachedGet = async (url, config = {}, ttlMs = 15_000) => {
   const key = canonicalGetKey(url, config?.params);
@@ -53,15 +127,26 @@ export const cachedGet = async (url, config = {}, ttlMs = 15_000) => {
     return cached.response;
   }
 
+  const isPublic = isPublicCacheableUrl(url);
+  if (isPublic && ttlMs > 0) {
+    const snapshot = readSessionSnapshot(key);
+    if (snapshot) {
+      responseCache.set(key, { response: snapshot, expiresAt: now + ttlMs });
+      return snapshot;
+    }
+  }
+
   if (inFlightRequests.has(key)) {
     return inFlightRequests.get(key);
   }
 
-  const reqPromise = api
-    .get(url, config)
+  const reqPromise = fetchWithColdStartRetry(url, config, isPublic)
     .then((response) => {
       if (ttlMs > 0) {
         responseCache.set(key, { response, expiresAt: Date.now() + ttlMs });
+        if (isPublic && response?.data?.success !== false) {
+          writeSessionSnapshot(key, response.data, ttlMs);
+        }
       }
       return response;
     })

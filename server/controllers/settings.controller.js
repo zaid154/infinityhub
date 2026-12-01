@@ -133,7 +133,7 @@ const getPublicSettingsPayload = async () => {
 export const getPublicSettings = async (req, res, next) => {
   try {
     const publicSafe = await getPublicSettingsPayload();
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
     res.status(200).json({ success: true, settings: publicSafe });
   } catch (error) {
     next(error);
@@ -421,7 +421,7 @@ export const revertSettings = async (req, res, next) => {
 export const getDeliveryZones = async (req, res, next) => {
   try {
     const zones = await getCachedActiveDeliveryZones();
-    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+    res.set('Cache-Control', 'public, max-age=120, s-maxage=600, stale-while-revalidate=3600');
     res.status(200).json({ success: true, count: zones.length, zones });
   } catch (error) {
     next(error);

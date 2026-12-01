@@ -49,12 +49,12 @@ export default function RentalCalculator({ onOpenRFQ, rentalProducts, hideHeader
     if (rentalProducts && rentalProducts.length > 0) return;
 
     let isMounted = true;
-    cachedGet('/products', { params: { limit: 50 } }, 20_000)
+    cachedGet('/products', { params: { limit: 50 } }, 30_000)
       .then(async (res) => {
         if (!isMounted) return;
         let source = res.data?.products || [];
         if (res.data?.total > 50) {
-          const rentRes = await cachedGet('/products', { params: { available_for: 'rent', limit: 30 } }, 20_000);
+          const rentRes = await cachedGet('/products', { params: { available_for: 'rent', limit: 30 } }, 30_000);
           if (rentRes.data?.success && Array.isArray(rentRes.data.products)) {
             source = rentRes.data.products;
           }

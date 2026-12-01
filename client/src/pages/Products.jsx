@@ -14,7 +14,7 @@ import {
   Plus,
   Minus
 } from 'lucide-react';
-import api from '../services/api';
+import api, { cachedGet } from '../services/api';
 import { useCart } from '../context/CartContext';
 import { AppleSpotlightCard, APPLE_SPRING } from '../animations';
 import { getSafeImageUrl } from '../utils/imageHelper';
@@ -72,7 +72,6 @@ export default function Products() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
 
   // Filters State
   const initialCat = (searchParams.get('category') || 'all').replace(/s$/, '');
@@ -87,11 +86,32 @@ export default function Products() {
   const [condition, setCondition] = useState('all');
   const [availableFor, setAvailableFor] = useState('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sort, setSort] = useState('newest');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+  const [settledQueryKey, setSettledQueryKey] = useState('');
+  const [slowQueryKey, setSlowQueryKey] = useState('');
+  const [fetchError, setFetchError] = useState(false);
+
+  const queryKey = `${category}|${condition}|${availableFor}|${debouncedSearch}|${sort}|${page}|${retryTick}`;
+  const loading = settledQueryKey !== queryKey;
+  const slowLoading = loading && slowQueryKey === queryKey;
+
+  // Debounce search typing to avoid unnecessary API bursts per keystroke
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let isMounted = true;
+    const slowTimer = setTimeout(() => {
+      if (isMounted) setSlowQueryKey(queryKey);
+    }, 2500);
+
     const params = {
       page,
       limit: 12,
@@ -100,31 +120,41 @@ export default function Products() {
     if (category !== 'all') params.category = category;
     if (condition !== 'all') params.condition = condition;
     if (availableFor !== 'all') params.available_for = availableFor;
-    if (search.trim()) params.search = search.trim();
+    if (debouncedSearch) params.search = debouncedSearch;
 
-    api.get('/products', { params })
+    cachedGet('/products', { params }, 30_000)
       .then((res) => {
-        if (!isMounted || !res.data?.success) return;
+        if (!isMounted) return;
+        if (!res.data?.success) {
+          setFetchError(true);
+          return;
+        }
+        setFetchError(false);
         setProducts(res.data.products);
         setTotal(res.data.total);
         setTotalPages(res.data.totalPages);
 
         // If user searched for a hardware model and got 0 results, log to Customer Demand Intelligence
-        if (search.trim().length >= 3 && res.data.products.length === 0) {
-          api.post('/demand/log-search', { query: search.trim(), results_count: 0 }).catch(() => {});
+        if (debouncedSearch.length >= 3 && res.data.products.length === 0) {
+          api.post('/demand/log-search', { query: debouncedSearch, results_count: 0 }).catch(() => {});
         }
       })
       .catch((err) => {
         console.error('[Error fetching products]', err);
+        if (isMounted) setFetchError(true);
       })
       .finally(() => {
-        if (isMounted) setLoading(false);
+        clearTimeout(slowTimer);
+        if (isMounted) {
+          setSettledQueryKey(queryKey);
+        }
       });
 
     return () => {
       isMounted = false;
+      clearTimeout(slowTimer);
     };
-  }, [category, condition, availableFor, search, sort, page]);
+  }, [queryKey, category, condition, availableFor, debouncedSearch, sort, page]);
 
   // Instantly scroll to top when user changes page (pagination) or category filter
   useEffect(() => {
@@ -145,7 +175,7 @@ export default function Products() {
   useEffect(() => {
     const fetchDBCategories = async () => {
       try {
-        const res = await api.get('/categories');
+        const res = await cachedGet('/categories', {}, 60_000);
         if (res.data.success && res.data.categories?.length > 0) {
           const mapped = res.data.categories.map((c) => ({
             id: c.slug,
@@ -422,15 +452,38 @@ export default function Products() {
         {/* Right Products Grid (Dedicated Archetypes & Ultra-Compact Sizing) */}
         <div className="md:col-span-9 space-y-5">
           {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div key={i} className="bg-white rounded-2xl p-4 border border-[#D4A24C]/20 animate-pulse space-y-3">
-                  <div className="h-36 rounded-xl bg-slate-100" />
-                  <div className="h-4 bg-slate-100 rounded-md w-3/4" />
-                  <div className="h-3 bg-slate-100 rounded-md w-1/2" />
-                  <div className="h-9 bg-slate-100 rounded-full mt-4" />
-                </div>
-              ))}
+            <div className="space-y-4">
+              {slowLoading && (
+                <p className="text-xs text-[#5A6B63] text-center animate-pulse">
+                  Waking server &amp; loading certified inventory...
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <div key={i} className="bg-white rounded-2xl p-4 border border-[#D4A24C]/20 animate-pulse space-y-3">
+                    <div className="h-36 rounded-xl bg-slate-100" />
+                    <div className="h-4 bg-slate-100 rounded-md w-3/4" />
+                    <div className="h-3 bg-slate-100 rounded-md w-1/2" />
+                    <div className="h-9 bg-slate-100 rounded-full mt-4" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : fetchError ? (
+            <div className="text-center py-16 bg-white rounded-2xl border border-[#D4A24C]/25 p-8 space-y-3.5">
+              <p className="text-base font-bold text-[#0D3B2A] font-serif">
+                Server is waking up
+              </p>
+              <p className="text-xs text-[#5A6B63] max-w-md mx-auto">
+                Free hosting takes a few seconds to resume after inactivity. Tap retry to load the catalog.
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetryTick((t) => t + 1)}
+                className="px-5 py-2.5 rounded-full bg-[#0D3B2A] hover:bg-[#153423] text-white text-xs font-bold cursor-pointer"
+              >
+                Retry Loading Products
+              </button>
             </div>
           ) : products.length === 0 ? (
             <div className="text-center py-16 bg-white rounded-2xl border border-[#D4A24C]/25 p-8 space-y-3.5">

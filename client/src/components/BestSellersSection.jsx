@@ -11,35 +11,54 @@ export default function BestSellersSection({ onOpenRFQ }) {
   const { addToCart, addToRentalCart, buyCart, rentalCart } = useCart();
   const [bestSellers, setBestSellers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
+    let isMounted = true;
+    const slowTimer = setTimeout(() => {
+      if (isMounted) setSlowLoading(true);
+    }, 2500);
+
     const fetchBestSellers = async () => {
       try {
+        setFetchError(false);
         // Use dedicated singleflight/SWR featured endpoint first, falling back to shared Home catalog payload
-        const featRes = await cachedGet('/products/featured/list', {}, 20_000);
+        const featRes = await cachedGet('/products/featured/list', {}, 30_000);
+        if (!isMounted) return;
         const hotDeals = featRes.data?.hotDeals || [];
         const featured = featRes.data?.featured || [];
 
         let picks = hotDeals.length >= 3 ? hotDeals.slice(0, 5) : featured.slice(0, 5);
         if (picks.length < 3) {
-          const catalogRes = await cachedGet('/products', { params: { limit: 50 } }, 20_000);
-          if (catalogRes.data?.success && Array.isArray(catalogRes.data.products)) {
+          const catalogRes = await cachedGet('/products', { params: { limit: 50 } }, 30_000);
+          if (isMounted && catalogRes.data?.success && Array.isArray(catalogRes.data.products)) {
             picks = catalogRes.data.products.slice(0, 5);
           }
         }
 
-        if (picks.length > 0) {
+        if (isMounted && picks.length > 0) {
           setBestSellers(picks);
         }
       } catch (err) {
         console.error('[BestSellersSection] Live hardware fetch error:', err);
+        if (isMounted) setFetchError(true);
       } finally {
-        setLoading(false);
+        clearTimeout(slowTimer);
+        if (isMounted) {
+          setLoading(false);
+          setSlowLoading(false);
+        }
       }
     };
 
     fetchBestSellers();
-  }, []);
+    return () => {
+      isMounted = false;
+      clearTimeout(slowTimer);
+    };
+  }, [retryTick]);
 
   const handleAction = (e, item) => {
     const inStock = (item.sale_stock || item.stock_quantity || 0) > 0 || (item.rental_stock || 0) > 0;
@@ -78,6 +97,27 @@ export default function BestSellersSection({ onOpenRFQ }) {
         </p>
         <div className="w-12 h-0.5 bg-[#D4A24C] mx-auto mt-4 opacity-50"></div>
       </div>
+
+      {loading && slowLoading && (
+        <p className="text-center text-xs text-[#5A6B63] mb-4 animate-pulse">
+          Connecting to live hardware inventory...
+        </p>
+      )}
+      {!loading && fetchError && bestSellers.length === 0 && (
+        <div className="text-center py-8 bg-white rounded-2xl border border-[#D4A24C]/30 space-y-2 mb-4">
+          <p className="text-xs text-[#5A6B63]">Inventory server is waking up. Please try again.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setRetryTick((t) => t + 1);
+            }}
+            className="px-4 py-1.5 rounded-full bg-[#0D3B2A] text-white text-xs font-bold cursor-pointer"
+          >
+            Retry Products
+          </button>
+        </div>
+      )}
 
       {/* 5 Best Seller Product Cards (100% Dynamic from MongoDB) */}
       <div className="flex overflow-x-auto pb-6 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:grid lg:grid-cols-5 gap-4 sm:gap-6 snap-x snap-mandatory scroll-smooth hide-scrollbar">

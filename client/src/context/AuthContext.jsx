@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../services/api';
+import api, { cachedGet } from '../services/api';
 import toast from 'react-hot-toast';
 
 const AuthContext = createContext();
@@ -15,7 +15,7 @@ export const AuthProvider = ({ children }) => {
 
     const loadUser = async () => {
       try {
-        const res = await api.get('/auth/session');
+        const res = await cachedGet('/auth/session', {}, 10_000);
         if (res.data.success && res.data.authenticated && res.data.user) {
           setUser(res.data.user);
         } else {
