@@ -230,32 +230,37 @@ export default function ForgotPassword() {
         </div>
       ) : (
         <div className="space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-xl font-bold font-serif text-[#0D3B2A] tracking-tight">
-                Verify & Reset
-              </h1>
-              <p className="text-xs text-[#5A6B63]">
-                Enter the code sent to your email and set a new password.
-              </p>
-            </div>
-            <div className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#D4A24C]/30 flex items-center gap-2 text-xs max-w-full">
-              <span className="font-mono font-semibold text-[#0D3B2A] truncate max-w-[190px]">{email}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setStep(1);
-                  setError('');
-                }}
-                className="inline-flex items-center gap-1 text-[11px] text-[#8A5E12] hover:text-[#0D3B2A] font-semibold underline shrink-0 cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3" />
-                <span>Change</span>
-              </button>
-            </div>
+          <div>
+            <h1 className="text-xl font-bold font-serif text-[#0D3B2A] tracking-tight">
+              Verify & Reset
+            </h1>
+            <p className="text-xs text-[#5A6B63] mt-0.5">
+              Enter the verification code sent to your email and set a new password.
+            </p>
           </div>
 
-          <form onSubmit={handleVerifyAndReset} className="space-y-3 text-xs">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#D4A24C]/40 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Mail className="w-4 h-4 text-[#D4A24C] shrink-0" />
+              <div className="truncate">
+                <span className="text-[#5A6B63]">Sent to </span>
+                <span className="font-semibold text-[#0D3B2A]">{email}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStep(1);
+                setError('');
+              }}
+              className="inline-flex items-center gap-1 text-[11px] text-[#8A5E12] hover:text-[#0D3B2A] font-semibold underline shrink-0 cursor-pointer"
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>Change</span>
+            </button>
+          </div>
+
+          <form onSubmit={handleVerifyAndReset} className="space-y-3 text-xs" autoComplete="off">
             {error && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
                 {error}
@@ -276,16 +281,18 @@ export default function ForgotPassword() {
                     key={idx}
                     ref={(el) => (otpInputRefs.current[idx] = el)}
                     type="text"
+                    name={`otp-code-${idx}`}
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                     inputMode="numeric"
                     pattern="[0-9]*"
                     maxLength={1}
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    className={`w-full h-11 text-center font-mono text-lg font-bold rounded-xl border transition bg-[#FAF7F2] text-[#0D3B2A] focus:outline-none ${
+                    className={`w-full h-11 text-center font-mono text-lg font-bold rounded-xl border transition bg-[#FAF7F2] text-[#0D3B2A] focus:outline-none focus:bg-white focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] ${
                       digit
                         ? 'border-[#0D3B2A] bg-white ring-1 ring-[#0D3B2A]'
-                        : 'border-[#D4A24C]/35 hover:border-[#D4A24C]'
+                        : 'border-[#D4A24C]/55 hover:border-[#0D3B2A]/60'
                     }`}
                   />
                 ))}
@@ -299,12 +306,14 @@ export default function ForgotPassword() {
                   <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="new-password"
+                    autoComplete="new-password"
                     required
                     minLength={6}
                     placeholder="At least 6 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full pl-9 pr-9 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] transition text-base sm:text-xs"
+                    className="w-full pl-9 pr-9 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/45 text-[#0D3B2A] rounded-xl focus:outline-none focus:bg-white focus:border-[#0D3B2A] transition text-base sm:text-xs"
                   />
                   <button
                     type="button"
@@ -322,12 +331,14 @@ export default function ForgotPassword() {
                   <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="confirm-new-password"
+                    autoComplete="new-password"
                     required
                     minLength={6}
                     placeholder="Re-enter password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full pl-9 pr-3 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] transition text-base sm:text-xs"
+                    className="w-full pl-9 pr-3 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/45 text-[#0D3B2A] rounded-xl focus:outline-none focus:bg-white focus:border-[#0D3B2A] transition text-base sm:text-xs"
                   />
                 </div>
               </div>

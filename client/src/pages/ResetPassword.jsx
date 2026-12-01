@@ -81,9 +81,13 @@ export default function ResetPassword() {
           Create New Password
         </h1>
         <p className="text-xs text-[#5A6B63] mt-0.5">
-          {resetEmail
-            ? `Set a new password for ${resetEmail}.`
-            : `Set a new password for your ${brandName} account.`}
+          {resetEmail ? (
+            <>
+              Set a new password for <span className="font-semibold text-[#0D3B2A]">{resetEmail}</span>.
+            </>
+          ) : (
+            `Set a new password for your ${brandName} account.`
+          )}
         </p>
       </div>
 
@@ -111,15 +115,17 @@ export default function ResetPassword() {
               <label className="block font-semibold text-[#0D3B2A] mb-1">New Password *</label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  placeholder="At least 6 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-9 pr-9 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
-                />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    name="new-password"
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    placeholder="At least 6 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-9 pr-9 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/45 text-[#0D3B2A] rounded-xl focus:outline-none focus:bg-white focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
+                  />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
@@ -136,12 +142,14 @@ export default function ResetPassword() {
                 <Lock className="w-4 h-4 text-[#D4A24C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="confirm-new-password"
+                  autoComplete="new-password"
                   required
                   minLength={6}
                   placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full pl-9 pr-3 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/30 text-[#0D3B2A] rounded-xl focus:outline-none focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
+                  className="w-full pl-9 pr-3 min-h-10.5 py-2.5 bg-[#FAF7F2] border border-[#D4A24C]/45 text-[#0D3B2A] rounded-xl focus:outline-none focus:bg-white focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] transition text-base sm:text-xs"
                 />
               </div>
             </div>

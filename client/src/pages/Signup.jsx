@@ -403,6 +403,8 @@ export default function Signup() {
                         key={idx}
                         ref={(el) => (otpInputRefs.current[idx] = el)}
                         type="text"
+                        name={`signup-otp-${idx}`}
+                        autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                         inputMode="numeric"
                         pattern="[0-9]*"
                         maxLength={1}
@@ -410,10 +412,10 @@ export default function Signup() {
                         onChange={(e) => handleOtpChange(idx, e.target.value)}
                         onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                         autoFocus={idx === 0}
-                        className={`w-10 sm:w-12 h-12 sm:h-14 text-center font-mono text-xl sm:text-2xl font-bold rounded-xl border transition bg-[#FAF7F2] text-[#0D3B2A] focus:outline-none ${
+                        className={`w-10 sm:w-12 h-12 sm:h-14 text-center font-mono text-xl sm:text-2xl font-bold rounded-xl border transition bg-[#FAF7F2] text-[#0D3B2A] focus:outline-none focus:bg-white focus:border-[#0D3B2A] focus:ring-1 focus:ring-[#0D3B2A] ${
                           digit
                             ? 'border-[#0D3B2A] bg-white ring-1 ring-[#0D3B2A]'
-                            : 'border-[#D4A24C]/35 hover:border-[#D4A24C]'
+                            : 'border-[#D4A24C]/55 hover:border-[#0D3B2A]/60'
                         } ${otpError ? 'border-red-400 bg-red-50/30' : ''}`}
                       />
                     ))}
