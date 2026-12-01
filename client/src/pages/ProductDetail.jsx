@@ -160,18 +160,21 @@ export default function ProductDetail() {
                 title={m.type === 'video' ? `Video Clip #${idx + 1}` : `Photo Angle #${idx + 1}`}
               >
                 {m.type === 'video' ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 rounded-lg text-white relative overflow-hidden">
+                  <div className="w-full h-full flex items-center justify-center bg-[#071D14] rounded-lg relative overflow-hidden">
                     {m.poster && (
                       <img
                         src={m.poster}
                         alt={`Video clip ${idx + 1}`}
-                        className="absolute inset-0 w-full h-full object-cover opacity-75"
+                        className="absolute inset-0 w-full h-full object-cover opacity-80"
                       />
                     )}
-                    <div className="relative z-10 w-5 h-5 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center text-[9px] font-bold shadow-xs">
+                    <div className="absolute inset-0 bg-black/25" />
+                    <div className="relative z-10 w-6 h-6 rounded-full bg-[#D4A24C] text-[#0D3B2A] flex items-center justify-center text-[10px] font-bold shadow-md pl-0.5">
                       ▶
                     </div>
-                    <span className="relative z-10 text-[7.5px] font-bold uppercase tracking-wider mt-0.5 text-[#D4A24C]">Video</span>
+                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 z-10 bg-black/80 text-[#FAF7F2] text-[7px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded-full">
+                      Video
+                    </span>
                   </div>
                 ) : (
                   <img
@@ -180,22 +183,23 @@ export default function ProductDetail() {
                     className="w-full h-full object-contain filter drop-shadow-sm"
                   />
                 )}
-                {m.type === 'video' && (
-                  <span className="absolute top-1 right-1 bg-black/80 text-[#D4A24C] text-[7px] font-bold px-1 rounded">
-                    HD
-                  </span>
-                )}
               </button>
             ))}
           </div>
 
-          {/* Main Large Image / Video Stage Container */}
-          <div className="flex-1 w-full h-[260px] sm:h-[380px] lg:h-[410px] bg-[#F4EFE6] rounded-[24px] sm:rounded-[28px] p-4 sm:p-6 flex items-center justify-center relative overflow-hidden border border-[#D4A24C]/25 shadow-inner">
-            {/* Top-Right Media Count Pill: Video/Photo 1/3 */}
-            <div className="absolute top-3.5 right-3.5 bg-black/75 backdrop-blur text-white text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full z-10 shadow-sm flex items-center gap-1.5">
+          {/* Main Large Image / Cinema Video Stage Container */}
+          <div
+            className={`flex-1 w-full rounded-[24px] sm:rounded-[28px] flex items-center justify-center relative overflow-hidden transition-colors ${
+              currentMedia?.type === 'video'
+                ? 'h-[300px] sm:h-[380px] lg:h-[420px] bg-[#071D14] p-0 border border-[#D4A24C]/30 shadow-lg'
+                : 'h-[260px] sm:h-[380px] lg:h-[410px] bg-[#F4EFE6] p-4 sm:p-6 border border-[#D4A24C]/25 shadow-inner'
+            }`}
+          >
+            {/* Top-Right Media Count Pill: Video/Photo 1/2 */}
+            <div className="absolute top-3.5 right-3.5 bg-black/75 backdrop-blur text-white text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full z-20 shadow-sm flex items-center gap-1.5 border border-white/10">
               {currentMedia?.type === 'video' ? (
                 <span className="text-[#D4A24C] font-sans font-bold flex items-center gap-1">
-                  <span>🎥</span> Video
+                  <span>▶</span> Video
                 </span>
               ) : (
                 <span>Photo</span>
@@ -204,18 +208,29 @@ export default function ProductDetail() {
               <span>{selectedImage + 1}/{galleryMedia.length}</span>
             </div>
 
-            {/* Central Hardware Media Item (Interactive Video Player OR Hardware PNG) */}
+            {/* Central Hardware Media Item (Full-Bleed Ambient Video Stage OR Hardware Image) */}
             {currentMedia?.type === 'video' ? (
-              <video
-                key={currentMedia.url}
-                src={currentMedia.url}
-                poster={currentMedia.poster || undefined}
-                preload="metadata"
-                controls
-                muted
-                playsInline
-                className="max-h-full max-w-full rounded-2xl object-contain shadow-lg bg-black/10"
-              />
+              <>
+                {currentMedia.poster && (
+                  <img
+                    src={currentMedia.poster}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-35 pointer-events-none"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/30 pointer-events-none" />
+                <video
+                  key={currentMedia.url}
+                  src={currentMedia.url}
+                  poster={currentMedia.poster || undefined}
+                  preload="metadata"
+                  controls
+                  muted
+                  playsInline
+                  className="relative z-10 w-full h-full object-contain"
+                />
+              </>
             ) : (
               <AnimatePresence mode="wait">
                 <motion.img
