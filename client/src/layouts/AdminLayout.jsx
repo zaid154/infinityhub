@@ -92,7 +92,7 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        <nav className="flex-1 min-h-0 p-3 space-y-1.5 overflow-y-auto text-xs font-semibold">
+        <nav className="flex-1 min-h-0 px-3 py-2 space-y-1 overflow-y-auto text-xs font-semibold">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -101,7 +101,7 @@ export default function AdminLayout() {
                 to={item.path}
                 end={item.path === '/admin'}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3.5 min-h-11 py-2.5 rounded-xl transition ${
+                  `flex items-center gap-3 px-3.5 min-h-11 py-2 lg:min-h-8 lg:py-1.5 rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A24C]/70 ${
                     isActive
                       ? 'bg-[#0D3B2A] text-[#FAF7F2] border-l-4 border-[#D4A24C] shadow-md'
                       : 'text-[#90b09a] hover:text-[#FAF7F2] hover:bg-white/5'
@@ -111,7 +111,7 @@ export default function AdminLayout() {
                 {({ isActive }) => (
                   <>
                     <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#D4A24C]' : 'text-[#90b09a]'}`} />
-                    <span className="tracking-wide">{item.label}</span>
+                    <span className="tracking-wide truncate">{item.label}</span>
                   </>
                 )}
               </NavLink>
@@ -119,22 +119,32 @@ export default function AdminLayout() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#FAF7F2]/10 text-xs shrink-0">
-          <div className="flex items-center justify-between">
-            <div className="truncate pr-2">
-              <p className="font-bold text-[#FAF7F2] truncate">{user?.name || 'Administrator'}</p>
-              <p className="text-[10px] text-[#90b09a] truncate font-mono">{user?.email}</p>
+        <div className="p-3 border-t border-[#FAF7F2]/10 text-xs shrink-0 bg-[#051811]/60">
+          <div className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl bg-white/[0.04] border border-[#D4A24C]/20">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#0D3B2A] border border-[#D4A24C]/50 flex items-center justify-center text-[#D4A24C] font-bold text-xs shrink-0 shadow-xs select-none">
+                {(user?.name || 'A').trim().charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="font-semibold text-[#FAF7F2] text-xs truncate leading-tight">
+                  {user?.name || 'Administrator'}
+                </p>
+                <p className="text-[10px] text-[#90b09a] truncate font-mono mt-0.5 leading-tight">
+                  {user?.email}
+                </p>
+              </div>
             </div>
             <button
+              type="button"
               onClick={() => {
                 logout();
                 navigate('/login');
               }}
-              className="min-h-10 min-w-10 flex items-center justify-center p-2 text-[#90b09a] hover:text-red-400 transition cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-red-500/15 border border-white/10 hover:border-red-400/40 flex items-center justify-center text-[#90b09a] hover:text-red-300 transition cursor-pointer shrink-0"
               title="Logout"
               aria-label="Logout"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
