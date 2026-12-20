@@ -22,9 +22,11 @@ const api = axios.create({
 const responseCache = new Map();
 const inFlightRequests = new Map();
 const SESSION_SNAPSHOT_PREFIX = 'ih_pub_cache:';
-const PUBLIC_CACHEABLE_PREFIXES = ['/products', '/categories', '/settings/public'];
+const PUBLIC_CACHEABLE_PREFIXES = ['/products', '/categories'];
+const PUBLIC_COLDSTART_RETRY_PREFIXES = ['/products', '/categories', '/settings/public'];
 
 const isPublicCacheableUrl = (url = '') => PUBLIC_CACHEABLE_PREFIXES.some((prefix) => url.startsWith(prefix));
+const shouldRetryOnColdStart = (url = '') => PUBLIC_COLDSTART_RETRY_PREFIXES.some((prefix) => url.startsWith(prefix));
 
 const readSessionSnapshot = (key) => {
   try {
@@ -140,7 +142,7 @@ export const cachedGet = async (url, config = {}, ttlMs = 15_000) => {
     return inFlightRequests.get(key);
   }
 
-  const reqPromise = fetchWithColdStartRetry(url, config, isPublic)
+  const reqPromise = fetchWithColdStartRetry(url, config, shouldRetryOnColdStart(url))
     .then((response) => {
       if (ttlMs > 0) {
         responseCache.set(key, { response, expiresAt: Date.now() + ttlMs });

@@ -134,7 +134,8 @@ const getPublicSettingsPayload = async () => {
 export const getPublicSettings = async (req, res, next) => {
   try {
     const publicSafe = await getPublicSettingsPayload();
-    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+    // Keep fast Render RAM caching inside appCache, but forbid browser/Vercel edge caching so brand updates go live immediately
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.status(200).json({ success: true, settings: publicSafe });
   } catch (error) {
     next(error);

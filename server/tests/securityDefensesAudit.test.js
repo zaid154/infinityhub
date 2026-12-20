@@ -274,7 +274,17 @@ test('JWT rejects fallback secret, none-algorithm tokens, revoked tokenVersion, 
   assert.equal(unverifiedRes.status, 403);
 });
 
-test('Settings RBAC hides bank_details publicly, allows authenticated remittance, and formats admin auditLogs', async () => {
+test('Settings RBAC hides bank_details publicly, prevents stale CDN caching, allows authenticated remittance, and formats admin auditLogs', async () => {
+  // Public /api/settings/public forbids stale edge/browser caching and strips sensitive banking and signature URLs
+  const pubStrictRes = await fetch(`${baseUrl}/api/settings/public`);
+  assert.equal(pubStrictRes.status, 200);
+  const ccHeader = pubStrictRes.headers.get('cache-control') || '';
+  assert.ok(ccHeader.includes('no-store') && ccHeader.includes('no-cache'), `Expected no-store/no-cache on /api/settings/public, got: ${ccHeader}`);
+  assert.ok(!ccHeader.includes('s-maxage'), `Expected /api/settings/public not to set s-maxage CDN cache, got: ${ccHeader}`);
+  const pubStrictBody = await pubStrictRes.json();
+  assert.equal(pubStrictBody.settings.brand_name, 'Audit Hardware Corp');
+  assert.equal(pubStrictBody.settings.bank_details, undefined);
+
   // Public /api/settings strips sensitive banking and signature URLs
   const pubRes = await fetch(`${baseUrl}/api/settings`);
   assert.equal(pubRes.status, 200);

@@ -1,6 +1,27 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { cachedGet } from '../services/api';
+import { cachedGet, invalidateClientCache } from '../services/api';
 import { FALLBACK_COMPANY_SETTINGS } from '../config/company';
+
+const mergeSettingsState = (prev, incoming = {}) => ({
+  ...prev,
+  ...incoming,
+  grievance_officer: {
+    ...prev.grievance_officer,
+    ...(incoming.grievance_officer || {})
+  },
+  social_links: {
+    ...prev.social_links,
+    ...(incoming.social_links || {})
+  },
+  bank_details: {
+    ...prev.bank_details,
+    ...(incoming.bank_details || {})
+  },
+  category_gst_rates:
+    Array.isArray(incoming.category_gst_rates) && incoming.category_gst_rates.length > 0
+      ? incoming.category_gst_rates
+      : prev.category_gst_rates
+});
 
 const SettingsContext = createContext({
   settings: FALLBACK_COMPANY_SETTINGS,
@@ -17,31 +38,23 @@ export function SettingsProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchSettings = useCallback(async () => {
+  const fetchSettings = useCallback(async (optimisticSnapshot = null) => {
+    if (optimisticSnapshot && typeof optimisticSnapshot === 'object') {
+      const { bank_details: _b, signature_url: _s, company_seal_url: _c, ...publicSnapshot } = optimisticSnapshot;
+      setSettings((prev) => mergeSettingsState(prev, publicSnapshot));
+      setError(null);
+    }
+
     try {
-      // Prefer cached public settings (singleflight deduplicated across components)
-      const res = await cachedGet('/settings/public', {}, 30_000).catch(() => cachedGet('/settings', {}, 30_000));
+      invalidateClientCache('/settings');
+      const res = await cachedGet(
+        '/settings/public',
+        { params: { _v: Date.now() } },
+        0
+      ).catch(() => cachedGet('/settings', { params: { _v: Date.now() } }, 0));
+
       if (res.data?.success && res.data?.settings) {
-        setSettings((prev) => ({
-          ...prev,
-          ...res.data.settings,
-          grievance_officer: {
-            ...prev.grievance_officer,
-            ...(res.data.settings.grievance_officer || {})
-          },
-          social_links: {
-            ...prev.social_links,
-            ...(res.data.settings.social_links || {})
-          },
-          bank_details: {
-            ...prev.bank_details,
-            ...(res.data.settings.bank_details || {})
-          },
-          category_gst_rates:
-            res.data.settings.category_gst_rates && res.data.settings.category_gst_rates.length > 0
-              ? res.data.settings.category_gst_rates
-              : prev.category_gst_rates
-        }));
+        setSettings((prev) => mergeSettingsState(prev, res.data.settings));
         setError(null);
       }
     } catch (err) {
@@ -54,29 +67,11 @@ export function SettingsProvider({ children }) {
 
   useEffect(() => {
     let isMounted = true;
-    cachedGet('/settings/public', {}, 30_000)
+    invalidateClientCache('/settings');
+    cachedGet('/settings/public', { params: { fresh: 1 } }, 0)
       .then((res) => {
         if (!isMounted || !res.data?.success || !res.data.settings) return;
-        setSettings((prev) => ({
-          ...prev,
-          ...res.data.settings,
-          grievance_officer: {
-            ...prev.grievance_officer,
-            ...(res.data.settings.grievance_officer || {})
-          },
-          social_links: {
-            ...prev.social_links,
-            ...(res.data.settings.social_links || {})
-          },
-          bank_details: {
-            ...prev.bank_details,
-            ...(res.data.settings.bank_details || {})
-          },
-          category_gst_rates:
-            res.data.settings.category_gst_rates && res.data.settings.category_gst_rates.length > 0
-              ? res.data.settings.category_gst_rates
-              : prev.category_gst_rates
-        }));
+        setSettings((prev) => mergeSettingsState(prev, res.data.settings));
         setError(null);
       })
       .catch((err) => {
@@ -91,6 +86,30 @@ export function SettingsProvider({ children }) {
       isMounted = false;
     };
   }, []);
+
+  // Dynamically synchronize browser tab title and favicon with live brand identity
+  useEffect(() => {
+    const brandName = (settings?.brand_name || settings?.company_name || 'Demo Infotech').trim();
+    const tagline = (
+      settings?.tagline || 'Enterprise IT Hardware Solutions & Corporate Laptop Rentals'
+    ).trim();
+    document.title = `${brandName} | ${tagline}`;
+
+    const rawFavicon = typeof settings?.favicon_url === 'string' ? settings.favicon_url.trim() : '';
+    const isSafeIcon =
+      rawFavicon.startsWith('/') ||
+      rawFavicon.startsWith('https://') ||
+      rawFavicon.startsWith('http://');
+    if (isSafeIcon) {
+      let iconLink = document.querySelector("link[rel*='icon']");
+      if (!iconLink) {
+        iconLink = document.createElement('link');
+        iconLink.rel = 'icon';
+        document.head.appendChild(iconLink);
+      }
+      iconLink.href = rawFavicon;
+    }
+  }, [settings?.brand_name, settings?.company_name, settings?.tagline, settings?.favicon_url]);
 
   // Check if critical enterprise identity fields still have demo placeholders
   const isDemoMode = useMemo(() => {

@@ -250,7 +250,7 @@ export default function AdminSettings() {
 
       const res = await api.put('/admin/settings', payload);
       if (res.data?.success) {
-        await refreshSettings();
+        await refreshSettings(res.data.settings || null);
         toast.success('Corporate identity saved! All changes are now live across the website without redeployment.');
         loadServerSettings();
       } else {
@@ -275,7 +275,7 @@ export default function AdminSettings() {
       const res = await api.post('/admin/settings/revert', { log_id: logId });
       if (res.data?.success) {
         toast.success('Successfully reverted to previous snapshot!');
-        await refreshSettings();
+        await refreshSettings(res.data.settings || null);
         loadServerSettings();
       } else {
         toast.error(res.data?.message || 'Revert failed.');
