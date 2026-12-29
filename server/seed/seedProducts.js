@@ -1,7 +1,12 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import Product from '../models/Product.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
 const sampleProducts = [
@@ -181,7 +186,12 @@ const sampleProducts = [
 
 const seedProducts = async () => {
   try {
-    await mongoose.connect(process.env.MONGO_URI);
+    try {
+      await mongoose.connect(process.env.MONGO_URI);
+    } catch (dnsErr) {
+      dns.setServers(['8.8.8.8', '1.1.1.1']);
+      await mongoose.connect(process.env.MONGO_URI);
+    }
     console.log('[Seed Products] Connected to DB.');
 
     for (const p of sampleProducts) {

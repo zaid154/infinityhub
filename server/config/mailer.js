@@ -62,7 +62,7 @@ export async function resolveBrevoSender(apiKey) {
     }
   }
 
-  return (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || process.env.ADMIN_EMAIL || DEFAULT_BREVO_SENDER).trim();
+  return (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || process.env.DEFAULT_EMAIL || DEFAULT_BREVO_SENDER).trim();
 }
 
 /**

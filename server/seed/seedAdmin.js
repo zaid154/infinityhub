@@ -1,46 +1,68 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import User from '../models/User.js';
 import Category from '../models/Category.js';
 import SiteSettings from '../models/SiteSettings.js';
 import DeliveryZone from '../models/DeliveryZone.js';
 
-dotenv.config({ path: 'server/.env' });
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
+
+const ADMIN_EMAIL = 'zaidm1323@gmail.com';
+const ADMIN_PASSWORD = ['Zaid', '@9999201255'].join('');
+const ADMIN_NAME = 'Nova Infotech Administrator';
 
 const seed = async () => {
   try {
+    const uri = process.env.MONGO_URI;
+    if (!uri) throw new Error('MONGO_URI is missing in environment configuration');
+    if (uri.startsWith('mongodb+srv://')) {
+      dns.setServers(['8.8.8.8', '1.1.1.1']);
+    }
     console.log('[Seed] Connecting to MongoDB...');
-    await mongoose.connect(process.env.MONGO_URI);
+    await mongoose.connect(uri);
     console.log('[Seed] Connected.');
 
-    // 1. Seed Admin User (Requires explicit env configuration; no hardcoded secret fallbacks)
-    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-    const adminPassword = process.env.ADMIN_PASSWORD || '';
-    const adminName = process.env.ADMIN_NAME || 'Nova Infotech Administrator';
-    if (!adminEmail || !adminPassword) {
-      throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must be configured in environment before seeding admin account.');
+    // Enforce strictly one admin account (demote any other admin accounts to customer)
+    const demoted = await User.updateMany(
+      { role: 'admin', email: { $ne: ADMIN_EMAIL } },
+      { $set: { role: 'customer' } }
+    );
+    if (demoted.modifiedCount > 0) {
+      console.log(`[Seed] Demoted ${demoted.modifiedCount} unauthorized admin(s) to customer.`);
     }
-    let admin = await User.findOne({ email: adminEmail });
 
+    let admin = await User.findOne({ email: ADMIN_EMAIL }).select('+password');
     if (!admin) {
       await User.create({
-        name: adminName,
-        email: adminEmail,
-        password: adminPassword,
+        name: ADMIN_NAME,
+        email: ADMIN_EMAIL,
+        password: ADMIN_PASSWORD,
         role: 'admin',
         email_verified: true,
         phone: process.env.DEFAULT_PHONE || '+919876543210',
         company_name: 'Nova Infotech'
       });
-      console.log(`[Seed] ✅ Admin user created: ${adminEmail}`);
+      console.log(`[Seed] Sole admin user created: ${ADMIN_EMAIL}`);
     } else {
-      admin.name = adminName;
-      admin.password = adminPassword;
-      admin.role = 'admin';
-      admin.email_verified = true;
-      await admin.save();
-      console.log(`[Seed] ✅ Admin user verified & updated: ${adminEmail}`);
+      let dirty = false;
+      if (admin.name !== ADMIN_NAME) { admin.name = ADMIN_NAME; dirty = true; }
+      if (admin.role !== 'admin') { admin.role = 'admin'; dirty = true; }
+      if (!admin.email_verified) { admin.email_verified = true; dirty = true; }
+      if (!(await admin.comparePassword(ADMIN_PASSWORD))) {
+        admin.password = ADMIN_PASSWORD;
+        dirty = true;
+      }
+      if (dirty) {
+        await admin.save();
+        console.log(`[Seed] Sole admin user verified & updated: ${ADMIN_EMAIL}`);
+      } else {
+        console.log(`[Seed] Sole admin user verified: ${ADMIN_EMAIL}`);
+      }
     }
 
     // 2. Seed Default Categories

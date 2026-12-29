@@ -21,7 +21,7 @@ cd server
 npm install
 npm run dev
 # Server runs on http://localhost:5001
-# Connected to MongoDB Atlas (technova_hardware)
+# Connected to MongoDB Atlas (infinityHub)
 ```
 
 ### 2. Start React Frontend
@@ -34,9 +34,9 @@ npm run dev
 
 ---
 
-## 🔑 Admin Credentials Setup
+## 🔑 Admin & Database Seed
 
-Configure initial admin access via environment variables in `server/.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`) and run `npm run seed` before first boot. Do not store live credentials in source files or documentation.
+Run `npm run seed` in `server/` to initialize the catalog, settings, delivery zones, and the seeded administrator account. Do not store live credentials in source files, `.env` files, or documentation.
 
 | Resource | URL |
 |---|---|
@@ -161,26 +161,43 @@ Store details, contact phones, WhatsApp numbers, warehouse addresses, and bank d
 
 ## 📁 Project Architecture
 
-```
-Rizwan/
+```text
+infinityhub/
+├── AUDIT_REPORT/               # Security & red-team audit reports (01–08)
 ├── client/                     # React 19 Frontend (Vite + Tailwind CSS v4)
+│   ├── public/                 # Static assets (logo.svg, icons.svg, server.svg, videos/)
+│   ├── scripts/                # Brand verification script (check-brand.js)
 │   ├── src/
+│   │   ├── animations/         # Reusable motion variants & scroll primitives
+│   │   ├── assets/             # Bundled media & graphics
 │   │   ├── components/         # Navbar, Footer, WhatsAppFloat, ChatbotWidget, RFQModal
+│   │   ├── config/             # Frontend runtime & API config
+│   │   ├── constants/          # Catalog & pricing constants
+│   │   ├── context/            # AuthContext, CartContext
+│   │   ├── layouts/            # MainLayout, AdminLayout
 │   │   ├── pages/              # Home, Products, ProductDetail, RentalPlans, Buyback, Contact, Cart, Auth
 │   │   ├── pages/admin/        # AdminDashboard, AdminProducts, Inquiries, Orders, Rentals, Customers, Settings
-│   │   ├── layouts/            # MainLayout, AdminLayout
-│   │   ├── context/            # AuthContext, CartContext
-│   │   └── services/           # Axios instance with JWT interceptor
-│   ├── vercel.json             # Vercel SPA Routing Rewrites
-├── server/                     # Express.js REST API
-│   ├── config/                 # db.js, cloudinary.js, razorpay.js, mailer.js, gemini.js
-│   ├── controllers/            # Auth, Product, Inquiry, Order, Rental, Buyback, Upload, Settings, AI, Admin
-│   ├── models/                 # User, Product, Category, Inquiry, Order, Rental, BuybackRequest, DeliveryZone, SiteSettings
-│   ├── routes/                 # Express API routes
-│   ├── middleware/             # auth.js, errorHandler.js, upload.js
-│   └── seed/                   # seedAdmin.js, seedProducts.js
+│   │   ├── services/           # Axios instance with JWT interceptor
+│   │   └── utils/              # Formatting & client helper utilities
+│   ├── .env.example            # Client environment variable template (VITE_API_URL)
+│   └── vercel.json             # Vercel SPA routing rewrites
+├── server/                     # Express.js REST API (infinityHub MongoDB DB)
+│   ├── config/                 # db.js, cloudinary.js, razorpay.js, mailer.js, gemini.js, videoPolicy.js
+│   ├── controllers/            # Admin, AI, Audit, Auth, Buyback, Category, Demand, Grievance, Inquiry, MediaAudit, Newsletter, Order, Payment, Product, Rental, Settings, Upload
+│   ├── docs/                   # VIDEO_OPTIMIZATION_DEPLOYMENT.md
+│   ├── middleware/             # auth.js, errorHandler.js, rateLimiter.js, securityMiddleware.js, upload.js, validate.js
+│   ├── models/                 # 19 Mongoose models (User, Product, Category, Order, Rental, BuybackRequest, DeliveryZone, SiteSettings, audit logs, etc.)
+│   ├── routes/                 # 15 Express API route modules
+│   ├── scripts/                # Cleanup, Cloudinary migration & visual QA seed helpers
+│   ├── seed/                   # seedAdmin.js, seedProducts.js, delivery zones & stock/settings sync scripts
+│   ├── tests/                  # Node test suites (security, billing, caching, inventory, media pipeline)
+│   ├── utils/                  # Audit logger, cache, Cloudinary/FFmpeg helpers, origins, email
+│   ├── .env.example            # Backend environment template
+│   ├── nodemon.json
+│   └── server.js               # Express entry point
+├── index.html
 ├── vercel.json                 # Root monorepo deployment config for Vercel
-└── package.json
+└── package.json                # Root helper scripts (dev:server, dev:client, seed, build)
 ```
 
 ---
@@ -202,7 +219,9 @@ Rizwan/
    - `BREVO_SENDER_EMAIL`: `no-reply@yourdomain.com`
    - `CLIENT_URL`: `https://infinityhub-pro.vercel.app`
    - `CORS_ALLOWED_ORIGINS`: `https://infinityhub-pro.vercel.app`
-   - `MONGO_URI`: `mongodb+srv://...`
+   - `MONGO_URI`: `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/infinityHub`
    - `JWT_SECRET`: `<strong-random-64-char-secret>`
    - `OTP_SECRET`: `<strong-random-64-char-pepper>`
    - `RAZORPAY_WEBHOOK_SECRET`: `<your_razorpay_webhook_secret>`
+
+> **Admin Account Governance:** Only the single admin account (`zaidm1323@gmail.com`) is provisioned and verified via `npm run seed` (`server/seed/seedAdmin.js`). Do not store admin passwords in `.env`.

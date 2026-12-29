@@ -24,22 +24,20 @@ async function seedVisualQa() {
   const email = 'visualqa@demoinfotech.in';
   let user = await User.findOne({ email });
   if (!user) {
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash('VisualQA@123', salt);
     user = await User.create({
       name: 'Vikram Malhotra (Visual QA)',
       email,
-      password: hashedPassword,
+      password: 'VisualQA@123',
       phone: '+91 98765 43210',
       company_name: 'Nexus Tech Labs Pvt Ltd',
       company_size: '51-200',
       gstin: '07AAAAA0000A1Z5',
       role: 'customer',
-      isEmailVerified: true
+      email_verified: true
     });
     console.log('Created QA user:', user.email);
   } else {
-    user.isEmailVerified = true;
+    user.email_verified = true;
     await user.save();
     console.log('Updated existing QA user to verified');
   }

@@ -43,8 +43,9 @@ export const createInquiry = async (req, res, next) => {
       status: 'new'
     });
 
-    if (process.env.ADMIN_EMAIL) {
-      sendInquiryAdminAlert(process.env.ADMIN_EMAIL, inquiry).catch((err) =>
+    const notifyEmail = process.env.SUPPORT_EMAIL || process.env.DEFAULT_EMAIL || process.env.SMTP_USER;
+    if (notifyEmail) {
+      sendInquiryAdminAlert(notifyEmail, inquiry).catch((err) =>
         console.error('[Admin Alert Error]', err.message)
       );
     }

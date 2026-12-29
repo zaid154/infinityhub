@@ -124,5 +124,14 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
+userSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.password;
+    delete ret.verification_token;
+    delete ret.reset_token;
+    return ret;
+  }
+});
+
 const User = mongoose.model('User', userSchema);
 export default User;
