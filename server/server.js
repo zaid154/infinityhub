@@ -113,7 +113,15 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Health check endpoint
+// Root & Health check endpoints (never disclose NODE_ENV)
+app.get('/', (req, res) => {
+  res.status(200).json({
+    status: 'online',
+    service: 'B2B Enterprise IT Hardware API',
+    health: '/api/health'
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     status: 'online',
@@ -154,7 +162,7 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Enterprise Server] Running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
   });
 }

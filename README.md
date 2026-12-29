@@ -196,8 +196,9 @@ infinityhub/
 │   ├── nodemon.json
 │   └── server.js               # Express entry point
 ├── index.html
+├── render.yaml                 # Render web service Blueprint (rootDir: server, healthCheckPath: /api/health)
 ├── vercel.json                 # Root monorepo deployment config for Vercel
-└── package.json                # Root helper scripts (dev:server, dev:client, seed, build)
+└── package.json                # Root helper scripts (install:all, start, dev:server, dev:client, seed, build)
 ```
 
 ---
